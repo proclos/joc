@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+	<parent>
+		<groupId>com.proclos</groupId>
+		<artifactId>joc</artifactId>
+		<version>1.0.0-SNAPSHOT</version>
+	</parent>
+	<artifactId>joc-api</artifactId>
+	<name>JOC API</name>
+	<description>
+		The interfaces, exceptions and driver registry that colibri and its OLAP drivers program against, like java.sql for JDBC.
+		Depends on the JDK only; this pom deliberately has no dependencies, so the compiler keeps it that way.
+	</description>
+	<licenses>
+		<license>
+			<name>GNU Lesser General Public License, version 2.1 or later</name>
+			<url>https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html</url>
+			<comments>SPDX-License-Identifier: LGPL-2.1-or-later</comments>
+		</license>
+	</licenses>
+	<build>
+		<plugins>
+			<!-- the licence files into the jar's META-INF. Not as a <resource> of the base directory: Quarkus dev mode copies a
+				resource directory whole, includes ignored, and so copied target/ into target/classes again and again. -->
+			<plugin>
+				<artifactId>maven-resources-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>licence-into-meta-inf</id>
+						<phase>process-resources</phase>
+						<goals>
+							<goal>copy-resources</goal>
+						</goals>
+						<configuration>
+							<outputDirectory>${project.build.outputDirectory}/META-INF</outputDirectory>
+							<resources>
+								<resource>
+									<directory>${project.basedir}</directory>
+									<includes>
+										<include>LICENSE</include>
+										<include>NOTICE</include>
+									</includes>
+								</resource>
+							</resources>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+		</plugins>
+	</build>
+</project>

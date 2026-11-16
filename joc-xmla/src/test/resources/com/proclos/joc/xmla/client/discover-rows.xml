@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/">
+<SOAP-ENV:Header/>
+<SOAP-ENV:Body>
+<DiscoverResponse xmlns="urn:schemas-microsoft-com:xml-analysis">
+  <return>
+    <root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+      <xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset">
+        <xsd:element name="root"><xsd:complexType><xsd:sequence><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element>
+      </xsd:schema>
+      <row>
+        <CATALOG_NAME>Shop</CATALOG_NAME>
+        <CUBE_NAME>Orders</CUBE_NAME>
+        <LEVEL_UNIQUE_NAME>[Outlet].[Outlet Name]</LEVEL_UNIQUE_NAME>
+        <PROPERTY_NAME>Floor Area</PROPERTY_NAME>
+        <DATA_TYPE>5</DATA_TYPE>
+        <Odd_x0020_Column_x0026_More>a &amp; b</Odd_x0020_Column_x0026_More>
+      </row>
+      <row>
+        <CATALOG_NAME>Shop</CATALOG_NAME>
+        <CUBE_NAME>Orders</CUBE_NAME>
+        <LEVEL_UNIQUE_NAME>[Outlet].[Outlet Name]</LEVEL_UNIQUE_NAME>
+        <PROPERTY_NAME>Manager</PROPERTY_NAME>
+      </row>
+    </root>
+  </return>
+</DiscoverResponse>
+</SOAP-ENV:Body>
+</SOAP-ENV:Envelope>

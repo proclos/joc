@@ -1,0 +1,15 @@
+JOC (Java OLAP Connectivity) core
+Copyright (C) 2018-2026 proclos, Wien, Austria
+Licensed under the GNU Lesser General Public License, version 2.1 or (at your
+option) any later version (SPDX: LGPL-2.1-or-later); see LICENSE.
+
+The value classes (Cell, CellLoadContext, CellExportContext, the Info
+classes and others) are derived from Jedox palojlib, Copyright (C)
+2008-2013 Jedox AG, Freiburg, Germany. Jedox AG relicensed palojlib to the
+LGPLv2 together with all Palo client libraries (confirmed by Jedox AG,
+2013-07-04; record kept by proclos), also where a file header still named
+the GPL. The files derived from palojlib name Jedox AG in their headers.
+
+The element tree (ElementTree, TreeDimension and their classes) and IcuKeys
+were written for JOC and take no code from other projects. They use ICU4J
+(Unicode License v3).

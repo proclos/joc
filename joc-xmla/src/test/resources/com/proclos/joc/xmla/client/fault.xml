@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/">
+<SOAP-ENV:Header/>
+<SOAP-ENV:Body>
+<SOAP-ENV:Fault>
+<faultcode>SOAP-ENV:Server.00HSBE02</faultcode>
+<faultstring>XMLA SOAP Body processing error</faultstring>
+<faultactor>Mondrian</faultactor>
+<detail><XA:error xmlns:XA="http://mondrian.sourceforge.net"><code>00HSBE02</code><desc>MDX cube 'Nope' not found</desc></XA:error></detail>
+</SOAP-ENV:Fault>
+</SOAP-ENV:Body>
+</SOAP-ENV:Envelope>
