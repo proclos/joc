@@ -21,6 +21,7 @@ package com.proclos.joc;
 
 import java.math.BigInteger;
 import java.time.Instant;
+import java.util.List;
 
 
 /**
@@ -175,6 +176,14 @@ public interface ICube {
 	 */
 	public default long copySlice(IDimension dimension, IElement from, IElement to, double factor) throws OlapException, JocException {
 		throw new JocUnsupportedException(JocCapability.PLANNING, "Copying a slice is not supported by this OLAP connection");
+	}
+
+	/**
+	 * The cube's locks, area and whole-cube ones. An engine that keeps locks with the cube's data lists locks taken before
+	 * it was last started too, whose takers are gone. Needs {@link JocCapability#PLANNING}.
+	 */
+	public default List<CubeLock> getLocks() throws OlapException {
+		throw new JocUnsupportedException(JocCapability.PLANNING, "Listing locks is not supported by this OLAP connection");
 	}
 
 	/** Undoes every write made under an area lock ({@link #lockArea}) and removes the lock. Needs {@link JocCapability#PLANNING}. */

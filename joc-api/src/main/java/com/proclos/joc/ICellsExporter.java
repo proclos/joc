@@ -51,6 +51,14 @@ public interface ICellsExporter extends AutoCloseable {
 	 */
 	public IDimension[] getDimensions();
 
+	/**
+	 * How many cells the export will deliver at most, if the backend knows it before the first {@link #next()} (it has read them
+	 * already), so a caller can size its collections once; {@code -1} if unknown (the default).
+	 */
+	public default long getCellCountHint() {
+		return -1;
+	}
+
 	/** Ends the read, also before the last cell: what a backend still holds for it goes. Closing twice does no harm. */
 	@Override
 	public default void close() {
