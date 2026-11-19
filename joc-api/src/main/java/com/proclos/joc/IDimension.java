@@ -20,7 +20,10 @@
 package com.proclos.joc;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -320,8 +323,11 @@ public interface IDimension extends IAttributeManager {
 	public void removeConsolidations(IElement[] elements) throws OlapException, JocException;
 
 	/**
-	 * update the consolidation for the elements mentioned as parents in the consolidations set.
-	 * 
+	 * Replaces the dimension's consolidation structure with the given one. The in-memory dimensions ({@code TreeDimension},
+	 * etlcore's {@code TreeManager}) and the fluxolap driver replace the <b>whole</b> structure: whatever is not in
+	 * {@code consolidations} is unlinked. Only the Palo server replaces just the children of the parents given. Pass the
+	 * complete structure, or use {@link #addConsolidations} to add links.
+	 *
 	 * @param consolidations
 	 *            element parent-child relationships
 	 * @throws OlapException
@@ -330,6 +336,35 @@ public interface IDimension extends IAttributeManager {
 	 *             exception from the library itself
 	 */
 	public void updateConsolidations(IConsolidation[] consolidations) throws OlapException, JocException;
+
+	/**
+	 * Adds parent-child links and keeps every existing one. A link that exists already is not added again (the drivers
+	 * may take its new weight). The default rewrites the whole structure with {@link #updateConsolidations}: the current
+	 * links plus the new ones; implementations that can add directly override it.
+	 *
+	 * @param consolidations
+	 *            the links to add
+	 * @throws OlapException
+	 *             exception from OLAP server
+	 * @throws JocException
+	 *             exception from the library itself
+	 */
+	public default void addConsolidations(IConsolidation[] consolidations) throws OlapException, JocException {
+		if (consolidations == null || consolidations.length == 0) {
+			return;
+		}
+		List<IConsolidation> all = new ArrayList<>(Arrays.asList(getConsolidations()));
+		Set<String> present = new HashSet<>();
+		for (IConsolidation c : all) {
+			present.add(c.getParent().getName() + '\u0000' + c.getChild().getName());
+		}
+		for (IConsolidation c : consolidations) {
+			if (present.add(c.getParent().getName() + '\u0000' + c.getChild().getName())) {
+				all.add(c);
+			}
+		}
+		updateConsolidations(all.toArray(new IConsolidation[0]));
+	}
 
 	/**
 	 * create a consolidation object, no change is yet done to the dimension

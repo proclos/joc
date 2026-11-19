@@ -364,6 +364,14 @@ public class TreeDimension implements IDimension {
 		tree().link(Arrays.asList(consolidations));
 	}
 
+	/** Adds these links; the existing ones stay ({@link ElementTree#link} leaves out a link that exists already). */
+	@Override
+	public void addConsolidations(IConsolidation[] consolidations) throws OlapException, JocException {
+		if (consolidations != null && consolidations.length > 0) {
+			tree().link(Arrays.asList(consolidations));
+		}
+	}
+
 	/** Removes all links; returns how many elements had children. */
 	@Override
 	public int removeAllConsolidations() {

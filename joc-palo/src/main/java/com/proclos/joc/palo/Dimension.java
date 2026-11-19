@@ -22,6 +22,8 @@ package com.proclos.joc.palo;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -381,6 +383,48 @@ public class Dimension extends TreeDimension {
 			} else {
 				removeAllConsolidations();
 			}
+		} finally {
+			database.setDirty(true);
+			lock.writeLock().unlock();
+		}
+	}
+
+	/**
+	 * Adds links and keeps the existing ones. The Palo server replaces the children of each parent it is given, so every
+	 * affected parent goes with its current children plus the new ones; the other parents are not sent. Then the links
+	 * are added to the in-memory tree as well.
+	 */
+	@Override
+	public void addConsolidations(IConsolidation[] consolidations) throws OlapException, JocException {
+		if (consolidations == null || consolidations.length == 0) {
+			return;
+		}
+		try {
+			lock.writeLock().lock();
+			Map<String, List<IConsolidation>> byParent = new LinkedHashMap<>();
+			for (IConsolidation c : consolidations) {
+				byParent.computeIfAbsent(c.getParent().getName(), k -> new ArrayList<>()).add(c);
+			}
+			List<IConsolidation> sent = new ArrayList<>();
+			for (List<IConsolidation> added : byParent.values()) {
+				Set<String> children = new HashSet<>();
+				IElement parent = getElementByName(added.get(0).getParent().getName());
+				if (parent != null) {
+					for (IElement child : parent.getChildren()) {
+						Double weight = child.getWeight(parent);
+						sent.add(newConsolidation(parent, child, weight != null ? weight : 1.0));
+						children.add(child.getName());
+					}
+				}
+				for (IConsolidation c : added) {
+					if (children.add(c.getChild().getName())) {
+						sent.add(c);
+					}
+				}
+			}
+			dimensionhandler.updateConsolidations(database.getId(), getIntId(), sent.toArray(new IConsolidation[0]));
+			info = calculateDimensionInfo();
+			super.addConsolidations(consolidations);
 		} finally {
 			database.setDirty(true);
 			lock.writeLock().unlock();
