@@ -223,6 +223,18 @@ public class TreeElement implements IElement {
 		return value;
 	}
 
+	/**
+	 * The value of the attribute with that name (looked up by key in the tree), null if the dimension has no such attribute or
+	 * the element no value. For ETL Groovy scripts, which have always called {@code element.getAttributeValue("Name")}: their
+	 * elements came from etlcore's tree, and since the drivers hand out joc-core elements this overload keeps those scripts
+	 * working. Java code passes the {@link IAttribute}.
+	 */
+	@Deprecated
+	public Object getAttributeValue(String name) {
+		TreeAttribute attribute = tree != null ? tree.attribute(name) : null;
+		return attribute != null ? getAttributeValue(attribute) : null;
+	}
+
 	/** All values, by attribute key, after the tree's {@link AttributeSource} has had the chance to complete them. Null if none. */
 	@Override
 	public Map<String, Object> getAttributes() {
