@@ -123,37 +123,53 @@ public final class JocDriverManager {
 			synchronized (JocDriverManager.class) {
 				result = discovered;
 				if (result == null) {
-					result = discover();
-					discovered = result;
+					Discovery d = discover();
+					result = d.drivers();
+					if (d.complete()) {
+						discovered = result;
+					}
+					// else not kept: a lookup that could not load a listed driver (on dev 2026-11-25 the driver modules'
+					// classes were missing for a while, the service files not) kept nothing, and every OLAP connection
+					// failed until a restart even after the classes were back; the next call looks again
 				}
 			}
 		}
 		return result;
 	}
 
-	private static List<JocDriver> discover() {
-		// keyed by class name: the context class loader and this class's own often see the same drivers
-		Map<String, JocDriver> found = new LinkedHashMap<>();
-		ClassLoader context = Thread.currentThread().getContextClassLoader();
-		if (context != null) {
-			load(ServiceLoader.load(JocDriver.class, context), found);
-		}
-		load(ServiceLoader.load(JocDriver.class, JocDriverManager.class.getClassLoader()), found);
-		log.log(Level.INFO, "OLAP drivers found: " + found.values().stream().map(JocDriver::name).toList());
-		return List.copyOf(found.values());
+	/** The drivers found, and whether the lookup went without a loading error and found any. */
+	private record Discovery(List<JocDriver> drivers, boolean complete) {
 	}
 
-	private static void load(ServiceLoader<JocDriver> loader, Map<String, JocDriver> found) {
+	private static Discovery discover() {
+		// keyed by class name: the context class loader and this class's own often see the same drivers
+		Map<String, JocDriver> found = new LinkedHashMap<>();
+		boolean failed = false;
+		ClassLoader context = Thread.currentThread().getContextClassLoader();
+		if (context != null) {
+			failed |= !load(ServiceLoader.load(JocDriver.class, context), found);
+		}
+		failed |= !load(ServiceLoader.load(JocDriver.class, JocDriverManager.class.getClassLoader()), found);
+		boolean complete = !failed && !found.isEmpty();
+		log.log(complete ? Level.INFO : Level.WARNING, "OLAP drivers found: " + found.values().stream().map(JocDriver::name).toList()
+				+ (complete ? "" : " (incomplete, looked up again at the next use; thread " + Thread.currentThread().getName() + ")"));
+		return new Discovery(List.copyOf(found.values()), complete);
+	}
+
+	/** False if a driver listed in a service file could not be loaded. */
+	private static boolean load(ServiceLoader<JocDriver> loader, Map<String, JocDriver> found) {
+		boolean ok = true;
 		for (var iterator = loader.iterator();;) {
 			try {
 				if (!iterator.hasNext()) {
-					return;
+					return ok;
 				}
 				JocDriver driver = iterator.next();
 				found.putIfAbsent(driver.getClass().getName(), driver);
 			} catch (ServiceConfigurationError e) {
 				// one broken driver must not hide the others
-				log.log(Level.ERROR, "An OLAP driver could not be loaded", e);
+				ok = false;
+				log.log(Level.ERROR, "An OLAP driver could not be loaded: " + e.getMessage());
 			}
 		}
 	}
