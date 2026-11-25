@@ -19,6 +19,9 @@
 
 package com.proclos.joc.palo;
 
+import org.apache.logging.log4j.Logger;
+import org.apache.logging.log4j.LogManager;
+
 import java.io.IOException;
 import java.net.Socket;
 import java.net.UnknownHostException;
@@ -45,6 +48,8 @@ import com.proclos.joc.core.ConnectionConfiguration;
  *
  */
 public final class HttpHandlerInfo extends ConnectionConfiguration {
+
+	private static final Logger log = LogManager.getLogger(HttpHandlerInfo.class);
 
 	public static final String defaultClient = "Palojlib";
 	public static final String defaultClientDesc = "Jedox OLAP java client library";
@@ -132,6 +137,7 @@ public final class HttpHandlerInfo extends ConnectionConfiguration {
 				socket.close();
 			}
 		} catch (Exception e) {
+			log.debug("Socket not closed: " + e);
 			e.printStackTrace();
 		} finally {
 		}

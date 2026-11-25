@@ -292,7 +292,7 @@ public class Connection implements IConnection {
 						open();
 						preloadDatabases(dbNames);
 					} catch (Exception e) {
-						e.printStackTrace();
+						log.warn("Palo databases not preloaded: " + e, e);
 					}
 				}, executor);
 			}
