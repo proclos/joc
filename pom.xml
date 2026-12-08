@@ -16,6 +16,7 @@
 		<module>joc-core</module>
 		<module>joc-palo</module>
 		<module>joc-xmla</module>
+		<module>joc-flux-http</module>
 	</modules>
 	<properties>
 		<maven.compiler.release>25</maven.compiler.release>
@@ -25,6 +26,7 @@
 		<opentelemetry.version>1.62.0</opentelemetry.version>
 		<log4j.version>2.25.3</log4j.version>
 		<junit.version>5.13.4</junit.version>
+		<jackson.version>2.21.7</jackson.version>
 	</properties>
 	<dependencyManagement>
 		<dependencies>
@@ -57,6 +59,11 @@
 				<groupId>org.apache.logging.log4j</groupId>
 				<artifactId>log4j-api</artifactId>
 				<version>${log4j.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>com.fasterxml.jackson.core</groupId>
+				<artifactId>jackson-databind</artifactId>
+				<version>${jackson.version}</version>
 			</dependency>
 			<dependency>
 				<groupId>org.junit.jupiter</groupId>
