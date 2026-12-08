@@ -274,6 +274,12 @@ public final class FluxHttpConnection implements IConnection {
 		return databasesByName == null ? List.of() : new ArrayList<>(databasesByName.values());
 	}
 
+	/** A fluxolap server is not restarted from here: it saves every changed database instead. */
+	@Override
+	public void shutdownServer() {
+		save(true);
+	}
+
 	@Override
 	public IUserInfo getUserInfo(boolean withPermission) {
 		throw new JocUnsupportedException(JocCapability.USER_INFO, "fluxolap has no users (no authentication).");

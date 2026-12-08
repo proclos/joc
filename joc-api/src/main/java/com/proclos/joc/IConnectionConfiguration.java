@@ -44,8 +44,10 @@ public interface IConnectionConfiguration {
 		 * {@link #parse} still accepts that name ({@link #LEGACY_NAME}).
 		 */
 		PALO,
-		/** embedded fluxolap connector only. */
-		FLUX;
+		/** The fluxolap engine embedded in this process (driver {@code joc:flux:}). */
+		FLUX,
+		/** A fluxolap server, over its REST API (driver {@code joc:flux-http://host:port}); written {@code flux-http}. */
+		FLUX_HTTP;
 
 		/**
 		 * The former validation mode {@code both} (reads from Palo, writes mirrored to fluxolap), removed in 2026-11. Its value is
@@ -59,7 +61,7 @@ public interface IConnectionConfiguration {
 
 		/** The message for a connection that still asks for {@value #REMOVED_BOTH}. */
 		public static final String BOTH_REMOVED = "connectionType 'both' was removed (reads from Palo with writes mirrored to fluxolap); "
-				+ "use 'palo' or 'flux'. OLAP.migrateToFlux and OLAP.compareStructures take a connection of type Palo (the Palo server with its user and password).";
+				+ "use 'palo', 'flux' or 'flux-http'. OLAP.migrateToFlux and OLAP.compareStructures take a connection of type Palo (the Palo server with its user and password).";
 
 		/**
 		 * The type a connection names, case-insensitive and trimmed: {@code palo} (or its former name {@code legacy}) or
@@ -75,7 +77,7 @@ public interface IConnectionConfiguration {
 			if (LEGACY_NAME.equalsIgnoreCase(v)) {
 				return PALO;
 			}
-			return valueOf(v.toUpperCase());
+			return valueOf(v.toUpperCase(java.util.Locale.ROOT).replace('-', '_'));
 		}
 	}
 

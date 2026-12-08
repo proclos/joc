@@ -39,7 +39,7 @@ public final class FluxHttpDriver implements JocDriver {
 	static final int DEFAULT_BATCH = 100_000;
 
 	/** What a fluxolap server offers over HTTP; planning, virtual elements and read-only databases need the embedded engine. */
-	static final Set<JocCapability> CAPABILITIES = Set.copyOf(EnumSet.of(JocCapability.WRITE, JocCapability.BACKUP_RESTORE, JocCapability.ENGINE_STATISTICS));
+	static final Set<JocCapability> CAPABILITIES = Set.copyOf(EnumSet.of(JocCapability.WRITE, JocCapability.BACKUP_RESTORE, JocCapability.LOCAL_FILES, JocCapability.ENGINE_STATISTICS));
 
 	@Override
 	public String name() {

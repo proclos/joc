@@ -54,6 +54,12 @@ public enum JocCapability {
 	PLANNING(true),
 	/** {@link IDatabase#backup} and {@link IConnection#restoreDatabase}. */
 	BACKUP_RESTORE(false),
+	/**
+	 * The file names of {@link IDatabase#backup} and {@link IConnection#restoreDatabase} are paths on this machine: the
+	 * driver writes and reads the file itself (an embedded engine, or one that transfers the file). Without it they are
+	 * paths on the server's machine (a Palo server writes its backup itself).
+	 */
+	LOCAL_FILES(false),
 	/** {@link IConnection#getUserInfo}: the server's users, groups and rights. */
 	USER_INFO(false),
 	/** Elements added with ids chosen by the caller ({@code IDimension.addElements(names, types, ids)}). */
