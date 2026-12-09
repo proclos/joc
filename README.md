@@ -159,7 +159,7 @@ be written against it, as a JDBC driver is written against `java.sql`.
 one:
 
 - `FLUXOLAP_SERVER`: the path of a `fluxolap-server` binary; `FluxHttpDriverTest` starts it on 127.0.0.1 with a data
-  directory of its own.
+  directory of its own. CI runs it with the binary of the published image `ghcr.io/vherolf/fluxolap:latest`.
 - `XMLA_TEST_URL`: the XMLA endpoint of Mondrian's FoodMart sample (eMondrian Community), for `XmlaServerTest`.
 
 ## Licence
