@@ -1,6 +1,6 @@
 /*
  * JOC (Java OLAP Connectivity) -- XMLA driver and client
- * Copyright (C) 2026 proclos, Wien, Austria
+ * Copyright (C) 2026 proclos flexco, Wien, Austria
  *
  * Licensed under either of the MIT License (LICENSE-MIT) or the Apache License, Version 2.0 (LICENSE-APACHE), at your
  * option.
