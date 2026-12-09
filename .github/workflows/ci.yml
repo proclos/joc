@@ -41,5 +41,5 @@ jobs:
       - name: FluxHttpDriverTest
         run: |
           mvn -B -ntp -pl joc-flux-http -am verify -Dtest=FluxHttpDriverTest -Dsurefire.failIfNoSpecifiedTests=false
-          # the test skips itself without a server: here that is a failure
-          grep -q "Skipped: 0" joc-flux-http/target/surefire-reports/com.proclos.joc.fluxhttp.FluxHttpDriverTest.txt
+          # without a server the test skips itself and Surefire reports "Tests run: 0": here that is a failure
+          ! grep -q "Tests run: 0," joc-flux-http/target/surefire-reports/com.proclos.joc.fluxhttp.FluxHttpDriverTest.txt
