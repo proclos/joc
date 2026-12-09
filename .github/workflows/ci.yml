@@ -21,3 +21,25 @@ jobs:
           cache: maven
       - name: Build and test
         run: mvn -B -ntp verify
+
+  # The fluxolap server driver against a real server: the binary from the published fluxolap image.
+  flux-http:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: fluxolap server from ghcr.io/vherolf/fluxolap
+        run: |
+          docker create --name fluxolap ghcr.io/vherolf/fluxolap:latest
+          docker cp fluxolap:/usr/local/bin/fluxolap "$RUNNER_TEMP/fluxolap"
+          docker rm fluxolap
+          echo "FLUXOLAP_SERVER=$RUNNER_TEMP/fluxolap" >> "$GITHUB_ENV"
+      - name: FluxHttpDriverTest
+        run: |
+          mvn -B -ntp -pl joc-flux-http -am verify -Dtest=FluxHttpDriverTest -Dsurefire.failIfNoSpecifiedTests=false
+          # the test skips itself without a server: here that is a failure
+          grep -q "Skipped: 0" joc-flux-http/target/surefire-reports/com.proclos.joc.fluxhttp.FluxHttpDriverTest.txt
