@@ -1,0 +1,19 @@
+JOC (Java OLAP Connectivity)
+Copyright (C) 2018-2026 proclos flexco, Wien, Austria
+
+This repository holds several modules under different licences. Each module's folder has its licence text and,
+where needed, a NOTICE; the licence of a file is the licence of the module it is in.
+
+  Module          Licence (SPDX)                 Files
+  joc-api         LGPL-2.1-or-later              joc-api/LICENSE, joc-api/NOTICE
+  joc-core        LGPL-2.1-or-later              joc-core/LICENSE, joc-core/NOTICE
+  joc-palo        LGPL-2.1-or-later              joc-palo/LICENSE, joc-palo/NOTICE
+  joc-xmla        MIT OR Apache-2.0              joc-xmla/LICENSE-MIT, joc-xmla/LICENSE-APACHE
+  joc-flux-http   MIT OR Apache-2.0              joc-flux-http/LICENSE-MIT, joc-flux-http/LICENSE-APACHE
+
+For the MIT OR Apache-2.0 modules you may choose either licence.
+
+The LGPL modules are derived in part from Jedox palojlib (Copyright (C) 2008-2013 Jedox AG, Freiburg, Germany;
+today Jedox GmbH), which Jedox AG relicensed under the LGPL; their NOTICE files give the details.
+
+The build files (pom.xml) and this repository's README.md are under MIT OR Apache-2.0.
