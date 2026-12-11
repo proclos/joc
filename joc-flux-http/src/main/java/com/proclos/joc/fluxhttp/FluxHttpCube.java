@@ -28,7 +28,9 @@ import com.proclos.joc.IElement;
 import com.proclos.joc.IRule;
 import com.proclos.joc.JocCapability;
 import com.proclos.joc.JocException;
+import com.proclos.joc.OlapException;
 import com.proclos.joc.JocUnsupportedException;
+import com.proclos.joc.StaleElementException;
 import com.proclos.joc.VirtualElement;
 import com.proclos.joc.core.Cell;
 import com.proclos.joc.core.CellLoadContext;
@@ -219,37 +221,84 @@ final class FluxHttpCube implements ICube {
 		writeCells(paths, values, context != null && context.isAdd(), true);
 	}
 
-	/** {@code PUT .../cells} in batches; {@code splash} false stores values as they are (attribute cubes). */
+	/**
+	 * {@code PUT .../cells} in batches; {@code splash} false stores values as they are (attribute cubes). The server
+	 * checks a batch's coordinates before it writes any of it: when an item names an element its dimension no longer has
+	 * (deleted by another job after the caller read the dimension), the items before it are sent again and
+	 * {@link StaleElementException} names the item and the element, as the embedded driver does.
+	 */
 	void writeCells(IElement[][] paths, Object[] values, boolean add, boolean splash) {
 		int batch = database.connection().batch();
 		try {
 			for (int from = 0; from < paths.length; from += batch) {
 				int start = from;
 				int end = Math.min(paths.length, from + batch);
-				client().put(path() + "/cells", g -> {
-					g.writeStartObject();
-					if (add) {
-						g.writeStringField("mode", "add");
+				try {
+					putCells(paths, values, start, end, add, splash);
+				} catch (FluxHttpClient.Problem p) {
+					StaleElementException stale = staleElement(p, paths, start);
+					if (stale == null) {
+						throw p.toOlapException();
 					}
-					if (!splash) {
-						g.writeBooleanField("splash", false);
+					if (stale.getFailedIndex() > start) {
+						putCells(paths, values, start, stale.getFailedIndex(), add, splash);
 					}
-					g.writeArrayFieldStart("items");
-					for (int i = start; i < end; i++) {
-						g.writeStartObject();
-						g.writeFieldName("path");
-						Wire.writePath(g, paths[i]);
-						g.writeFieldName("value");
-						Wire.writeValue(g, values[i]);
-						g.writeEndObject();
-					}
-					g.writeEndArray();
-					g.writeEndObject();
-				});
+					throw stale;
+				}
 			}
 		} finally {
 			database.setDirty(true);
 		}
+	}
+
+	/**
+	 * The {@link StaleElementException} for a rejected batch whose failing item names an element that is gone (checked
+	 * element by element on the server), {@code null} for any other problem.
+	 */
+	private StaleElementException staleElement(FluxHttpClient.Problem p, IElement[][] paths, int start) {
+		if (!"invalid_coordinates".equals(p.code()) || p.index() == null) {
+			return null;
+		}
+		int failed = start + p.index().intValue();
+		if (failed >= paths.length) {
+			return null;
+		}
+		IElement[] path = paths[failed];
+		for (int j = 0; j < path.length && j < dimensionIds.length; j++) {
+			if (path[j] == null) {
+				continue;
+			}
+			try {
+				client().get(database.path() + "/dimensions/" + dimensionIds[j] + "/elements/" + path[j].getId().intValue());
+			} catch (OlapException gone) {
+				IDimension dimension = database.getDimensionById(dimensionIds[j]);
+				return new StaleElementException(failed, j, dimension != null ? dimension.getName() : String.valueOf(dimensionIds[j]), path[j].getName());
+			}
+		}
+		return null;
+	}
+
+	private void putCells(IElement[][] paths, Object[] values, int start, int end, boolean add, boolean splash) {
+		client().putOrProblem(path() + "/cells", g -> {
+			g.writeStartObject();
+			if (add) {
+				g.writeStringField("mode", "add");
+			}
+			if (!splash) {
+				g.writeBooleanField("splash", false);
+			}
+			g.writeArrayFieldStart("items");
+			for (int i = start; i < end; i++) {
+				g.writeStartObject();
+				g.writeFieldName("path");
+				Wire.writePath(g, paths[i]);
+				g.writeFieldName("value");
+				Wire.writeValue(g, values[i]);
+				g.writeEndObject();
+			}
+			g.writeEndArray();
+			g.writeEndObject();
+		});
 	}
 
 	@Override

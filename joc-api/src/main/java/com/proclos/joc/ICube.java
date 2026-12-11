@@ -274,7 +274,8 @@ public interface ICube {
 	 * @param context     load context {@link ICellLoadContext}
 	 * @param lockedPaths paths where Splashing will not change them and their sources areas if they are consolidated.
 	 * @throws OlapException  exception from OLAP server
-	 * @throws JocException exception from the library itself
+	 * @throws JocException exception from the library itself; a {@link StaleElementException} where the driver can tell
+	 *                      that a path names an element its dimension no longer has, and which
 	 */
 	public void loadCells(IElement[][] paths, Object[] values, ICellLoadContext context, IElement[][] lockedPaths) throws OlapException, JocException;
 

@@ -54,6 +54,8 @@ import com.proclos.joc.JocCapability;
 import com.proclos.joc.JocConnectionProperties;
 import com.proclos.joc.JocDriverManager;
 import com.proclos.joc.JocUnsupportedException;
+import com.proclos.joc.OlapException;
+import com.proclos.joc.StaleElementException;
 import com.proclos.joc.VirtualElement;
 import com.proclos.joc.core.CellExportContext;
 import com.proclos.joc.core.CellLoadContext;
@@ -470,5 +472,36 @@ class FluxHttpDriverTest {
 		assertEquals(120_000, n);
 		assertEquals(120_000, seen.size());
 		assertEquals(sum, read);
+	}
+
+	/**
+	 * Another client (the nightly dimension load) deletes an element this one has read: the write names the cell and the
+	 * element, the cells before it are written (the server rejects the whole batch, the driver sends them again), those
+	 * after it not -- as the embedded driver, so the cube load recovers the same way.
+	 */
+	@Test
+	void aWriteToAnElementAnotherClientDeletedNamesIt() {
+		IElement[] northJan = path("North", "Jan");
+		IElement[] southJan = path("South", "Jan");
+		IElement[] northFeb = path("North", "Feb");
+		IConnection other = connect();
+		try {
+			IDimension region = other.getDatabaseByName(db.getName()).getDimensionByName("Region");
+			region.removeElements(new IElement[] { e(region, "South") });
+		} finally {
+			other.close();
+		}
+		StaleElementException stale = assertThrows(StaleElementException.class, () -> cube().loadCells(new IElement[][] { northJan, southJan, northFeb },
+				new Object[] { 1.0, 2.0, 3.0 }, new CellLoadContext(SplashMode.SPLASH_DEFAULT, 1000, false, false), null));
+		assertEquals(1, stale.getFailedIndex());
+		assertEquals(0, stale.getDimensionIndex());
+		assertEquals("Region", stale.getDimensionName());
+		assertEquals("South", stale.getElementName());
+		Map<String, Object> cells = read(cube().getCellsExporter(new IElement[][] { {}, {} }, context(true)));
+		assertEquals(Map.of("North/Jan", 1.0), cells, "the cell before the deleted element's is written, the one after it not");
+
+		OlapException other2 = assertThrows(OlapException.class, () -> cube().loadCells(new IElement[][] { { northJan[0] } }, new Object[] { 1.0 },
+				new CellLoadContext(SplashMode.SPLASH_DEFAULT, 1000, false, false), null));
+		assertTrue(other2.getMessage().contains("(item 0 of the request)"), other2.getMessage());
 	}
 }

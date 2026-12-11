@@ -41,6 +41,47 @@ final class FluxHttpClient {
 	static final ObjectMapper JSON = new ObjectMapper();
 	static final JsonFactory FACTORY = JSON.getFactory();
 
+	/**
+	 * A problem answer (RFC 9457) as the server gave it, for the callers that act on its fields:
+	 * {@link #put(String, Body, boolean)}. Every other request turns it into {@link #toOlapException()}.
+	 */
+	static final class Problem extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+		private final int status;
+		private final String code;
+		private final Long index;
+		private final String where;
+
+		Problem(int status, String code, String detail, Long index, String where) {
+			super(detail);
+			this.status = status;
+			this.code = code;
+			this.index = index;
+			this.where = where;
+		}
+
+		/** The HTTP status. */
+		int status() {
+			return status;
+		}
+
+		/** The problem's {@code code} ({@code invalid_coordinates}, {@code element_not_found}, ...), {@code null} without one. */
+		String code() {
+			return code;
+		}
+
+		/** The failing item of a batch request, {@code null} for the request as a whole. */
+		Long index() {
+			return index;
+		}
+
+		OlapException toOlapException() {
+			return new OlapException(getMessage() + (index != null ? " (item " + index + " of the request)" : "") + " [" + where + "]");
+		}
+	}
+
 	/** Builds a request body. */
 	interface Body {
 		void write(JsonGenerator g) throws IOException;
@@ -80,6 +121,11 @@ final class FluxHttpClient {
 
 	JsonNode put(String path, Body body) {
 		return json(send("PUT", path, bytes(body), "application/json", true));
+	}
+
+	/** {@code PUT}, an error answer thrown as {@link Problem} for the caller to act on its fields. */
+	JsonNode putOrProblem(String path, Body body) {
+		return json(sendOrProblem("PUT", path, HttpRequest.BodyPublishers.ofByteArray(bytes(body)), "application/json", true));
 	}
 
 	JsonNode patch(String path, Body body) {
@@ -150,6 +196,14 @@ final class FluxHttpClient {
 	}
 
 	private HttpResponse<InputStream> send(String method, String path, HttpRequest.BodyPublisher body, String contentType, boolean limited) {
+		try {
+			return sendOrProblem(method, path, body, contentType, limited);
+		} catch (Problem p) {
+			throw p.toOlapException();
+		}
+	}
+
+	private HttpResponse<InputStream> sendOrProblem(String method, String path, HttpRequest.BodyPublisher body, String contentType, boolean limited) {
 		HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path)).method(method, body).header("accept", "application/json");
 		if (contentType != null) {
 			b.header("content-type", contentType);
@@ -173,7 +227,7 @@ final class FluxHttpClient {
 		return r;
 	}
 
-	private static OlapException problem(HttpResponse<InputStream> r, String method, String path) {
+	private static Problem problem(HttpResponse<InputStream> r, String method, String path) {
 		String text;
 		try (InputStream in = r.body()) {
 			text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
@@ -181,13 +235,14 @@ final class FluxHttpClient {
 			text = "";
 		}
 		String detail = null;
+		String code = null;
+		Long index = null;
 		try {
 			JsonNode p = JSON.readTree(text);
 			if (p != null && p.hasNonNull("detail")) {
 				detail = p.get("detail").asText();
-				if (p.hasNonNull("index")) {
-					detail += " (item " + p.get("index").asLong() + " of the request)";
-				}
+				code = p.hasNonNull("code") ? p.get("code").asText() : null;
+				index = p.hasNonNull("index") ? p.get("index").asLong() : null;
 			}
 		} catch (IOException e) {
 			// not a problem document: the status says enough
@@ -195,7 +250,7 @@ final class FluxHttpClient {
 		if (detail == null) {
 			detail = "HTTP " + r.statusCode() + (text.isBlank() ? "" : ": " + text.strip());
 		}
-		return new OlapException(detail + " [" + method + " " + path + "]");
+		return new Problem(r.statusCode(), code, detail, index, method + " " + path);
 	}
 
 	private static JsonNode json(HttpResponse<InputStream> r) {
