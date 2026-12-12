@@ -114,6 +114,12 @@ Methods of a missing capability throw `JocUnsupportedException`. Reads that only
   loader and the manager's own); a driver that fails to load is logged and skipped, and a lookup that found nothing is
   not kept, so the next use looks again. `register(driver)` and `deregister` add or remove drivers by hand (asked
   before the discovered ones, the latest first). `shutdown()` shuts every driver down; `rediscover()` looks again.
+- **Driver folder**: drivers can also come as jars in a folder named by `-Djoc.drivers.dir` (or `JOC_DRIVERS_DIR`),
+  for an application whose class path is fixed at build time. Each jar gets a class loader whose parent is
+  `JocDriverManager`'s, so it shares the JOC API with the application. It must name the JOC API version it was built
+  against in its manifest (`JOC-API-Version`), and it is loaded only for the same major version and a minor version no
+  newer than `JocDriverManager.apiVersion()`. A driver class also on the class path is taken from there. Jars that
+  are not loaded are listed in `rejectedDrivers()` with the reason.
 - **`JocConnectionProperties`**: what the URL doesn't say. Standard keys `user`, `password`, `timeout`,
   `sslPreferred`, `client`, `clientDescription`; each driver documents its own. Immutable (`with` returns a copy);
   `toString()` hides the password.

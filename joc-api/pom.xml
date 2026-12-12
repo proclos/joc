@@ -11,7 +11,7 @@
 	<name>JOC API</name>
 	<description>
 		The interfaces, exceptions and driver registry that colibri and its OLAP drivers program against, like java.sql for JDBC.
-		Depends on the JDK only; this pom deliberately has no dependencies, so the compiler keeps it that way.
+		Depends on the JDK only; this pom deliberately has no compile dependencies (JUnit for its tests only), so the compiler keeps it that way.
 	</description>
 	<licenses>
 		<license>
@@ -20,7 +20,21 @@
 			<comments>SPDX-License-Identifier: LGPL-2.1-or-later</comments>
 		</license>
 	</licenses>
+	<dependencies>
+		<dependency>
+			<groupId>org.junit.jupiter</groupId>
+			<artifactId>junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+	</dependencies>
 	<build>
+		<!-- joc-api.properties gets the version: JocDriverManager.apiVersion(), the driver folder's version check -->
+		<resources>
+			<resource>
+				<directory>src/main/resources</directory>
+				<filtering>true</filtering>
+			</resource>
+		</resources>
 		<plugins>
 			<!-- the licence files into the jar's META-INF. Not as a <resource> of the base directory: Quarkus dev mode copies a
 				resource directory whole, includes ignored, and so copied target/ into target/classes again and again. -->
