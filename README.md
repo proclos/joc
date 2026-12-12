@@ -120,6 +120,9 @@ Methods of a missing capability throw `JocUnsupportedException`. Reads that only
   against in its manifest (`JOC-API-Version`), and it is loaded only for the same major version and a minor version no
   newer than `JocDriverManager.apiVersion()`. A driver class also on the class path is taken from there. Jars that
   are not loaded are listed in `rejectedDrivers()` with the reason.
+- **A driver that can't serve** throws `JocDriverUnavailableException` from `connect` (with a `state` such as
+  `unlicensed`), so the application can fall back to another driver; `JocDriver.details()` gives what a status page
+  shows about a driver (empty by default).
 - **`JocConnectionProperties`**: what the URL doesn't say. Standard keys `user`, `password`, `timeout`,
   `sslPreferred`, `client`, `clientDescription`; each driver documents its own. Immutable (`with` returns a copy);
   `toString()` hides the password.

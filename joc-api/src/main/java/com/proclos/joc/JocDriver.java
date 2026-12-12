@@ -62,6 +62,14 @@ public interface JocDriver {
 	}
 
 	/**
+	 * What the driver reports about itself for a status page, as ordered name/value pairs: the embedded fluxolap driver's
+	 * licence (holder, end, state), for example. Empty by default. Must not open a connection or block.
+	 */
+	default java.util.Map<String, String> details() {
+		return java.util.Map.of();
+	}
+
+	/**
 	 * Releases everything the driver holds (connections, native resources). Called once when the application stops;
 	 * a later {@link #connect} starts afresh. Does nothing by default.
 	 */
