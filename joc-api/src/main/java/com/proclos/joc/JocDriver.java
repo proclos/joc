@@ -62,6 +62,15 @@ public interface JocDriver {
 	}
 
 	/**
+	 * Whether {@link #connect} would be allowed, without connecting: for an application that chooses between drivers
+	 * (colibri's default OLAP backend). Throws {@link JocDriverUnavailableException} if the driver can't serve (the
+	 * embedded fluxolap driver without a valid licence); does nothing by default. May do I/O, must not open the
+	 * connection.
+	 */
+	default void check(String url, JocConnectionProperties properties) throws JocDriverUnavailableException {
+	}
+
+	/**
 	 * What the driver reports about itself for a status page, as ordered name/value pairs: the embedded fluxolap driver's
 	 * licence (holder, end, state), for example. Empty by default. Must not open a connection or block.
 	 */
