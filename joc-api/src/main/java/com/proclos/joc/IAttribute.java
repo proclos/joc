@@ -46,17 +46,25 @@ public interface IAttribute {
 	 */
 	public ElementType getType();
 
+	/**
+	 * An attribute value as text, the one rule for every place that shows one (Views, the APIs, AI tools): {@code ""} for
+	 * no value, else the value's {@code toString()}, so a numeric value reads as Java writes a double ({@code 10.0}).
+	 * Code that needs the value itself (loads, filters, scripts) reads {@link IElement#getAttributeValue} instead.
+	 */
+	public static String text(Object value) {
+		return value == null ? "" : value.toString();
+	}
+
+	/**
+	 * The element's value of this attribute as text ({@link #text(Object)}); with {@code fallbackToId}, the element's
+	 * name where it has none. Read this rather than {@link IElement#getAttributeValue} wherever the value is shown.
+	 */
 	public default Object evaluate(IElement element, boolean fallbackToId) {
 		if (element == null) {
 			return "";
 		}
-		Object aValue = element.getAttributeValue(this);
-
-		if (fallbackToId && (aValue == null || aValue.toString().isEmpty())) {
-			return element.getName();
-		} else {
-			return aValue != null ? aValue.toString() : "";
-		}
+		String text = text(element.getAttributeValue(this));
+		return fallbackToId && text.isEmpty() ? element.getName() : text;
 	}
 
 	public default Object evaluate(IElement element) {
