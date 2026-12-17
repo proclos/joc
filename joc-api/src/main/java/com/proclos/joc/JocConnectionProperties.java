@@ -38,6 +38,12 @@ public final class JocConnectionProperties {
 	public static final String TIMEOUT = "timeout";
 	/** {@code true} to prefer an encrypted connection, for drivers that talk to a server. */
 	public static final String SSL_PREFERRED = "sslPreferred";
+	/**
+	 * How an https server's certificate is checked, for drivers that talk to one over HTTP: {@code verify} (the
+	 * default: the JVM's trust store and the host name) or {@code trust} (this connection accepts any certificate, for
+	 * any name). See {@link JocTls}.
+	 */
+	public static final String SSL = "ssl";
 	/** The client's name, for servers that log who connects. */
 	public static final String CLIENT = "client";
 	/** The client's description, for servers that log who connects. */

@@ -18,6 +18,7 @@ import com.proclos.joc.JocCapability;
 import com.proclos.joc.JocConnectionProperties;
 import com.proclos.joc.JocDriver;
 import com.proclos.joc.JocException;
+import com.proclos.joc.JocTls;
 import com.proclos.joc.JocUrl;
 import com.proclos.joc.IConnection;
 import com.proclos.joc.xmla.client.XmlaClient;
@@ -29,7 +30,8 @@ import com.proclos.joc.xmla.client.XmlaClient;
  * <p><b>Properties</b>: {@code user} and {@code password} (HTTP Basic, sent only when a user is set), {@code timeout}
  * (milliseconds until a response begins, 0 for none), {@value #MAX_CELLS} (the most cells one MDX query of a cell read
  * may return; a larger read is split into slices, default 100,000: servers answer several small cross joins much faster
- * than one large one).
+ * than one large one), {@code ssl} ({@code trust}: an https endpoint's certificate is accepted without checks, see
+ * {@link JocTls}).
  *
  * <p><b>Instances</b>: a new connection on every {@link #connect}, as with JDBC; whoever gets it closes it.
  */
@@ -61,6 +63,9 @@ public final class XmlaDriver implements JocDriver {
 		}
 		String user = p.get(JocConnectionProperties.USER);
 		XmlaClient.Builder b = XmlaClient.builder(URI.create(endpoint));
+		if (JocTls.trusts(p)) {
+			b.sslContext(JocTls.trustAll());
+		}
 		if (user != null && !user.isBlank()) {
 			b.basicAuth(user, p.get(JocConnectionProperties.PASSWORD));
 		}

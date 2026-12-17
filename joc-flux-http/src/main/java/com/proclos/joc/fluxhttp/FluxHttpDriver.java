@@ -20,6 +20,7 @@ import com.proclos.joc.JocCapability;
 import com.proclos.joc.JocConnectionProperties;
 import com.proclos.joc.JocDriver;
 import com.proclos.joc.JocException;
+import com.proclos.joc.JocTls;
 import com.proclos.joc.JocUrl;
 
 /**
@@ -29,7 +30,8 @@ import com.proclos.joc.JocUrl;
  *
  * <p>Like a JDBC driver, {@link #connect} hands out a new connection, unopened; whoever got it closes it. Own property:
  * {@value #BATCH} (cells or elements per write request, default 100,000). {@code timeout} (milliseconds) limits each
- * request; a streamed export is limited only until its first bytes.
+ * request; a streamed export is limited only until its first bytes. {@code ssl} ({@code trust}: an https server's
+ * certificate is accepted without checks, see {@link JocTls}).
  */
 public final class FluxHttpDriver implements JocDriver {
 
@@ -57,7 +59,7 @@ public final class FluxHttpDriver implements JocDriver {
 		URI base = baseUri(url);
 		long timeout = parseLong(p.get(JocConnectionProperties.TIMEOUT), 0);
 		int batch = (int) Math.max(1, Math.min(Integer.MAX_VALUE, parseLong(p.get(BATCH), DEFAULT_BATCH)));
-		return new FluxHttpConnection(new FluxHttpClient(base, timeout > 0 ? Duration.ofMillis(timeout) : null), batch);
+		return new FluxHttpConnection(new FluxHttpClient(base, timeout > 0 ? Duration.ofMillis(timeout) : null, JocTls.trusts(p) ? JocTls.trustAll() : null), batch);
 	}
 
 	/** The REST API's base URI ({@code .../api/v1}) of a driver URL. */

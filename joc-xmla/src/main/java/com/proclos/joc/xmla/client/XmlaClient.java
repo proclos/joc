@@ -27,6 +27,7 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
+import javax.net.ssl.SSLContext;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
@@ -94,10 +95,17 @@ public final class XmlaClient {
 	private XmlaClient(Builder b) {
 		this.endpoint = b.endpoint;
 		this.requestTimeout = b.requestTimeout;
-		this.http = b.httpClient != null ? b.httpClient
-				: HttpClient.newBuilder().connectTimeout(b.connectTimeout).followRedirects(HttpClient.Redirect.NORMAL).proxy(CURRENT_DEFAULT_PROXY).build();
+		this.http = b.httpClient != null ? b.httpClient : client(b);
 		this.authorization = b.user == null ? null
 				: "Basic " + Base64.getEncoder().encodeToString((b.user + ":" + (b.password == null ? "" : b.password)).getBytes(StandardCharsets.UTF_8));
+	}
+
+	private static HttpClient client(Builder b) {
+		HttpClient.Builder http = HttpClient.newBuilder().connectTimeout(b.connectTimeout).followRedirects(HttpClient.Redirect.NORMAL).proxy(CURRENT_DEFAULT_PROXY);
+		if (b.sslContext != null) {
+			http.sslContext(b.sslContext);
+		}
+		return http.build();
 	}
 
 	public static Builder builder(URI endpoint) {
@@ -112,6 +120,7 @@ public final class XmlaClient {
 		private Duration connectTimeout = Duration.ofSeconds(30);
 		private Duration requestTimeout;
 		private HttpClient httpClient;
+		private SSLContext sslContext;
 
 		private Builder(URI endpoint) {
 			this.endpoint = Objects.requireNonNull(endpoint);
@@ -141,6 +150,12 @@ public final class XmlaClient {
 		 */
 		public Builder httpClient(HttpClient client) {
 			this.httpClient = client;
+			return this;
+		}
+
+		/** The TLS context of the client built here (not with {@link #httpClient}); the JVM's default without one. */
+		public Builder sslContext(SSLContext context) {
+			this.sslContext = context;
 			return this;
 		}
 

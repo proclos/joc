@@ -25,6 +25,8 @@ import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
 
+import javax.net.ssl.SSLContext;
+
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -93,9 +95,17 @@ final class FluxHttpClient {
 	private final AtomicLong requests = new AtomicLong();
 
 	FluxHttpClient(URI base, Duration timeout) {
+		this(base, timeout, null);
+	}
+
+	/** With a TLS context for an https server; null: the JVM's default. */
+	FluxHttpClient(URI base, Duration timeout, SSLContext sslContext) {
 		this.base = base;
 		this.timeout = timeout;
 		HttpClient.Builder b = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1);
+		if (sslContext != null) {
+			b.sslContext(sslContext);
+		}
 		if (timeout != null) {
 			b.connectTimeout(timeout);
 		}

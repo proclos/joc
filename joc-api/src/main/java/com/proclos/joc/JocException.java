@@ -36,4 +36,9 @@ public class JocException extends RuntimeException {
 	public JocException(String error) {
 		super(error);
 	}
+
+	/** With the cause. */
+	public JocException(String error, Throwable cause) {
+		super(error, cause);
+	}
 }
