@@ -140,6 +140,72 @@ class XmlaClientTest {
 		assertEquals(500, e.getHttpStatus());
 	}
 
+	private static String envelope(String content) {
+		return "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><DiscoverResponse xmlns=\"urn:schemas-microsoft-com:xml-analysis\">"
+				+ "<return>" + content + "</return></DiscoverResponse></soap:Body></soap:Envelope>";
+	}
+
+	private static String messages(String message) {
+		return "<Messages xmlns=\"urn:schemas-microsoft-com:xml-analysis:exception\">" + message + "</Messages>";
+	}
+
+	private static final String ERROR = "<Exception xmlns=\"urn:schemas-microsoft-com:xml-analysis:exception\"/>"
+			+ messages("<Error ErrorCode=\"3238658121\" Description=\"The operation timed out\" Source=\"Analysis Services\"/>");
+
+	private void assertTimedOut(Runnable request) {
+		XmlaException e = assertThrows(XmlaException.class, request::run);
+		assertTrue(e.getMessage().contains("The operation timed out"), e.getMessage());
+		assertEquals("3238658121", e.getFaultCode());
+		stop();
+	}
+
+	/** Analysis Services reports an error after the start of an answer inside it, with status 200. */
+	@Test
+	void anErrorInsideAResultBecomesAnException() throws IOException {
+		XmlaClient empty = serve(200, "text/xml", envelope("<root xmlns=\"urn:schemas-microsoft-com:xml-analysis:empty\">" + ERROR + "</root>"));
+		assertTimedOut(() -> empty.execute("Shop", "SELECT", new CellSetHandler() {
+		}));
+		XmlaClient rows = serve(200, "text/xml", envelope("<root xmlns=\"urn:schemas-microsoft-com:xml-analysis:rowset\"><row><A>1</A></row>" + ERROR + "</root>"));
+		assertTimedOut(rows::catalogs);
+		XmlaClient inRow = serve(200, "text/xml", envelope("<root xmlns=\"urn:schemas-microsoft-com:xml-analysis:rowset\"><row><A>1</A> " + ERROR + "</row></root>"));
+		assertTimedOut(inRow::catalogs);
+		XmlaClient cells = serve(200, "text/xml", envelope("<root xmlns=\"urn:schemas-microsoft-com:xml-analysis:mddataset\"><CellData><Cell CellOrdinal=\"0\">"
+				+ "<Value>1</Value></Cell>" + ERROR + "</CellData></root>"));
+		assertTimedOut(() -> cells.execute("Shop", "SELECT", new CellSetHandler() {
+		}));
+	}
+
+	@Test
+	void aWarningIsNoError() throws IOException {
+		XmlaClient client = serve(200, "text/xml", envelope("<root xmlns=\"urn:schemas-microsoft-com:xml-analysis:rowset\"><row><A>1</A></row>"
+				+ messages("<Warning WarningCode=\"1\" Description=\"slow\"/>") + "</root>"));
+		assertEquals(1, client.catalogs().size());
+	}
+
+	@Test
+	void aCellThatCantBeCalculatedSaysSo() throws IOException {
+		XmlaClient client = serve(200, "text/xml", envelope("<root xmlns=\"urn:schemas-microsoft-com:xml-analysis:mddataset\"><CellData><Cell CellOrdinal=\"0\">"
+				+ "<Value><Error><ErrorCode>2148497527</ErrorCode><Description>wrong type</Description></Error></Value></Cell>"
+				+ "<Cell CellOrdinal=\"1\"><Value>a</Value></Cell></CellData></root>"));
+		List<Object> values = new ArrayList<>();
+		client.execute("Shop", "SELECT", new CellSetHandler() {
+			@Override
+			public void cell(long ordinal, Object value, String formatted) {
+				values.add(value);
+			}
+		});
+		assertEquals(List.of("#ERR: wrong type", "a"), values);
+	}
+
+	@Test
+	void anXmlPageOrAnErrorStatusIsNoEmptyResult() throws IOException {
+		XmlaClient page = serve(200, "application/xhtml+xml", "<html><body>Please log in</body></html>");
+		assertThrows(XmlaException.class, page::catalogs);
+		stop();
+		XmlaClient status = serve(503, "text/xml", "<error>busy</error>");
+		assertEquals(503, assertThrows(XmlaException.class, status::catalogs).getHttpStatus());
+	}
+
 	@Test
 	void anHttpErrorWithoutXmlBecomesAnException() throws IOException {
 		XmlaClient client = serve(401, "text/html", "<html>Unauthorized</html>");

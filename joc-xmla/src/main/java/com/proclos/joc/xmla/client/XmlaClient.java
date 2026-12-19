@@ -63,6 +63,8 @@ public final class XmlaClient {
 	}
 
 	private static final String SOAP_NS = "http://schemas.xmlsoap.org/soap/envelope/";
+	/** Errors and warnings inside a result (Analysis Services). */
+	private static final String EXCEPTION_NS = "urn:schemas-microsoft-com:xml-analysis:exception";
 	private static final String XMLA_NS = "urn:schemas-microsoft-com:xml-analysis";
 	private static final String ROWSET_NS = "urn:schemas-microsoft-com:xml-analysis:rowset";
 	private static final String XSI_NS = "http://www.w3.org/2001/XMLSchema-instance";
@@ -181,7 +183,7 @@ public final class XmlaClient {
 	 * @param requestType  e.g. {@link Discover#MDSCHEMA_CUBES}
 	 * @param restrictions column name to required value (e.g. {@code CATALOG_NAME}); empty for none
 	 * @param properties   XMLA properties (e.g. {@code Catalog}); {@code Format} is set to {@code Tabular}
-	 * @throws XmlaException for a SOAP fault, an HTTP error or an unreadable response
+	 * @throws XmlaException for a SOAP fault, an error inside the result, an HTTP error or an unreadable response
 	 */
 	public void discover(String requestType, Map<String, String> restrictions, Map<String, String> properties, Consumer<Row> rows) {
 		StringBuilder body = new StringBuilder(512);
@@ -253,7 +255,8 @@ public final class XmlaClient {
 	 * Executes an MDX statement; the result's axes and cells are handed to {@code handler} as they are read.
 	 *
 	 * @param catalog the catalog the statement runs in, null for the server's default
-	 * @throws XmlaException for a SOAP fault (an MDX error, for example), an HTTP error or an unreadable response
+	 * @throws XmlaException for a SOAP fault (an MDX error, for example), an error inside the result, an HTTP error or an unreadable
+	 *                       response
 	 */
 	public void execute(String catalog, String mdx, CellSetHandler handler) {
 		StringBuilder body = new StringBuilder(mdx.length() + 512);
@@ -305,7 +308,9 @@ public final class XmlaClient {
 			}
 			XMLStreamReader reader = XML.createXMLStreamReader(in);
 			try {
-				responseReader.read(new FaultCheckingReader(reader, response.statusCode()));
+				FaultCheckingReader checked = new FaultCheckingReader(reader, response.statusCode());
+				responseReader.read(checked);
+				checked.requireAnswer();
 			} finally {
 				reader.close();
 			}
@@ -316,9 +321,13 @@ public final class XmlaClient {
 		}
 	}
 
-	/** Raises a SOAP fault as soon as the reader meets one, wherever the response reader is. */
+	/**
+	 * Raises an error as soon as the reader meets one, wherever the response reader is: a SOAP fault, or an error Analysis
+	 * Services reports inside a result that began well, with HTTP status 200 (elements of the namespace {@link #EXCEPTION_NS}).
+	 */
 	private static final class FaultCheckingReader extends javax.xml.stream.util.StreamReaderDelegate {
 		private final int status;
+		private boolean envelope;
 
 		FaultCheckingReader(XMLStreamReader reader, int status) {
 			super(reader);
@@ -328,10 +337,56 @@ public final class XmlaClient {
 		@Override
 		public int next() throws XMLStreamException {
 			int event = super.next();
-			if (event == XMLStreamConstants.START_ELEMENT && "Fault".equals(getLocalName()) && SOAP_NS.equals(getNamespaceURI())) {
-				throw readFault(getParent(), status);
+			if (event == XMLStreamConstants.START_ELEMENT) {
+				String name = getLocalName();
+				if (SOAP_NS.equals(getNamespaceURI())) {
+					envelope |= "Envelope".equals(name);
+					if ("Fault".equals(name)) {
+						throw readFault(getParent(), status);
+					}
+				} else if (EXCEPTION_NS.equals(getNamespaceURI()) && ("Exception".equals(name) || "Error".equals(name))) {
+					throw readError(getParent(), status);
+				}
 			}
 			return event;
+		}
+
+		/** As the parent's, but through {@link #next()}, so that no error is passed over. */
+		@Override
+		public int nextTag() throws XMLStreamException {
+			int event = next();
+			while (event == XMLStreamConstants.SPACE || event == XMLStreamConstants.COMMENT || event == XMLStreamConstants.PROCESSING_INSTRUCTION
+					|| (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA) && isWhiteSpace()) {
+				event = next();
+			}
+			if (event != XMLStreamConstants.START_ELEMENT && event != XMLStreamConstants.END_ELEMENT) {
+				throw new XMLStreamException("expected a start or end tag", getLocation());
+			}
+			return event;
+		}
+
+		/** An error status or an XML document that is no SOAP answer (a proxy's login page) is not an empty result. */
+		void requireAnswer() {
+			if (status >= 400) {
+				throw XmlaException.http(status, null);
+			}
+			if (!envelope) {
+				throw new XmlaException("The response is no XMLA answer (no SOAP envelope)");
+			}
+		}
+	}
+
+	/** Reads on from an Exception or Error element to the first Error's description; a result has at most one such block. */
+	private static XmlaException readError(XMLStreamReader r, int status) throws XMLStreamException {
+		while (true) {
+			if (r.getEventType() == XMLStreamConstants.START_ELEMENT && "Error".equals(r.getLocalName())) {
+				String description = r.getAttributeValue(null, "Description");
+				return new XmlaException(r.getAttributeValue(null, "ErrorCode"), description != null ? description : "error in the result", null, status);
+			}
+			if (!r.hasNext()) {
+				return new XmlaException(null, "error in the result", null, status);
+			}
+			r.next();
 		}
 	}
 
@@ -503,8 +558,8 @@ public final class XmlaClient {
 			if (name.equals("Value")) {
 				String type = r.getAttributeValue(XSI_NS, "type");
 				boolean nil = "true".equals(r.getAttributeValue(XSI_NS, "nil"));
-				String text = readText(r);
-				value = nil ? null : typed(type, text);
+				value = readValue(r, type);
+				value = nil ? null : value;
 			} else if (name.equals("FmtValue")) {
 				formatted = readText(r);
 			} else {
@@ -512,6 +567,29 @@ public final class XmlaClient {
 			}
 		}
 		handler.cell(ordinal, value, formatted);
+	}
+
+	/** A cell's value; a cell the server couldn't calculate has an Error element instead, and gives {@code #ERR: <description>}. */
+	private static Object readValue(XMLStreamReader r, String type) throws XMLStreamException {
+		StringBuilder text = new StringBuilder();
+		String error = null;
+		while (r.next() != XMLStreamConstants.END_ELEMENT) {
+			if (r.getEventType() == XMLStreamConstants.START_ELEMENT) {
+				if ("Error".equals(r.getLocalName())) {
+					error = "#ERR";
+					while (r.nextTag() == XMLStreamConstants.START_ELEMENT) {
+						boolean description = "Description".equals(r.getLocalName());
+						String t = readText(r);
+						error = description ? "#ERR: " + t.strip() : error;
+					}
+				} else {
+					text.append(readText(r));
+				}
+			} else if (r.isCharacters()) {
+				text.append(r.getText());
+			}
+		}
+		return error != null ? error : typed(type, text.toString());
 	}
 
 	/** A value typed by its {@code xsi:type}. */
