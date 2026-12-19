@@ -80,7 +80,12 @@ final class FluxHttpClient {
 		}
 
 		OlapException toOlapException() {
-			return new OlapException(getMessage() + (index != null ? " (item " + index + " of the request)" : "") + " [" + where + "]");
+			return toOlapException(0);
+		}
+
+		/** {@code start}: the place of the request's first item in the caller's list, so that the message names the item there. */
+		OlapException toOlapException(int start) {
+			return new OlapException(getMessage() + (index != null ? " (item " + (start + index) + " of the request)" : "") + " [" + where + "]");
 		}
 	}
 
@@ -123,6 +128,11 @@ final class FluxHttpClient {
 
 	JsonNode get(String path) {
 		return json(send("GET", path, (byte[]) null, null, true));
+	}
+
+	/** {@code GET}, an error answer thrown as {@link Problem} for the caller to act on its fields. */
+	JsonNode getOrProblem(String path) {
+		return json(sendOrProblem("GET", path, HttpRequest.BodyPublishers.noBody(), null, true));
 	}
 
 	JsonNode post(String path, Body body) {

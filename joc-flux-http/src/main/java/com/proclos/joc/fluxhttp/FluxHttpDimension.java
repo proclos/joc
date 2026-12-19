@@ -53,26 +53,33 @@ import com.proclos.joc.core.TreeElement;
  * <p>Attributes: the definitions are the elements of the attribute dimension {@code #_<name>_}, read with the tree;
  * the values are cells of the attribute cube {@code #_<name>_} ({@code [attribute, element]}), read in one streamed
  * export the first time a value is asked for, and written as they are, without splashing.
+ *
+ * <p>Threads: readers take no lock. A reload builds a new tree and then puts it in the old one's place ({@link Content}),
+ * so a reader sees the elements of before or after, never a part of them; a reload that fails leaves the dimension not
+ * loaded, and the next read loads it.
  */
 final class FluxHttpDimension extends TreeDimension implements AttributeSource {
 
 	private final FluxHttpDatabase database;
 	private final int id;
 	private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
-	private boolean loaded;
-	private Long lastUse;
+	private final Object attributeValuesLock = new Object();
+	/** What was read from the server; {@code null}: not loaded. */
+	private volatile Content content;
+	private volatile long lastUse;
 	private int attributeDimensionId = -1;
 	private int attributeCubeId = -1;
-	private final Map<String, Integer> attributeElementIds = new ConcurrentHashMap<>();
-	private final Map<Integer, String> attributeKeysById = new ConcurrentHashMap<>();
-	private volatile boolean attributeValuesLoaded;
-	private volatile boolean loadingAttributeValues;
+	/** The content whose elements hold their attribute values; another one than {@link #content}: not loaded yet. */
+	private volatile Content attributeValuesOf;
+
+	/** One reading of the dimension: its elements and attributes, and the attributes' element ids in the attribute dimension. */
+	private record Content(ElementTree tree, Map<String, Integer> attributeElementIds, Map<Integer, String> attributeKeysById) {
+	}
 
 	FluxHttpDimension(FluxHttpDatabase database, int id, String name, DimensionType type) {
 		super(new ElementTree(name, IcuKeys::key));
 		setId((long) id);
 		setType(type);
-		tree.setAttributeSource(this);
 		this.database = database;
 		this.id = id;
 	}
@@ -118,13 +125,23 @@ final class FluxHttpDimension extends TreeDimension implements AttributeSource {
 
 	@Override
 	public FluxHttpDimension load() {
+		content();
+		return this;
+	}
+
+	/** The dimension's content, read from the server if it isn't there. */
+	private Content content() {
+		lastUse = System.currentTimeMillis();
+		Content c = content;
+		if (c != null) {
+			return c;
+		}
 		lock.writeLock().lock();
 		try {
-			if (!loaded) {
-				reloadAll();
-				loaded = true;
+			if (content == null) {
+				content = read();
 			}
-			return this;
+			return content;
 		} finally {
 			lastUse = System.currentTimeMillis();
 			lock.writeLock().unlock();
@@ -132,14 +149,22 @@ final class FluxHttpDimension extends TreeDimension implements AttributeSource {
 	}
 
 	@Override
+	protected ElementTree tree() {
+		return content().tree();
+	}
+
+	@Override
+	public ElementTree getTree() {
+		Content c = content;
+		return c == null ? tree : c.tree();
+	}
+
+	@Override
 	public void unload() {
 		lock.writeLock().lock();
 		try {
-			if (loaded) {
-				clearTree();
-				loaded = false;
-				lastUse = null;
-			}
+			content = null;
+			attributeValuesOf = null;
 		} finally {
 			lock.writeLock().unlock();
 		}
@@ -147,6 +172,7 @@ final class FluxHttpDimension extends TreeDimension implements AttributeSource {
 
 	@Override
 	public boolean isLoaded() {
+		boolean loaded = content != null;
 		if (loaded) {
 			lastUse = System.currentTimeMillis();
 		}
@@ -155,17 +181,9 @@ final class FluxHttpDimension extends TreeDimension implements AttributeSource {
 
 	@Override
 	public void checkUnload(long expiry) {
-		Long used = lastUse;
-		if (loaded && used != null && System.currentTimeMillis() - expiry * 1000 * 60 > used) {
+		if (content != null && System.currentTimeMillis() - expiry * 1000 * 60 > lastUse) {
 			unload();
 		}
-	}
-
-	private synchronized void clearTree() {
-		attributeValuesLoaded = false;
-		attributeElementIds.clear();
-		attributeKeysById.clear();
-		tree.clear();
 	}
 
 	/** One element of {@code GET .../elements}. */
@@ -249,8 +267,10 @@ final class FluxHttpDimension extends TreeDimension implements AttributeSource {
 		return new Element(elementId, name, type, position, children, weights);
 	}
 
-	private void reloadAll() {
-		clearTree();
+	/** Reads the elements and the attributes' definitions into a new tree. */
+	private Content read() {
+		ElementTree tree = new ElementTree(getName(), IcuKeys::key);
+		tree.setAttributeSource(this);
 		List<Element> elements = readElements(id);
 		Map<Integer, TreeElement> byId = new HashMap<>(elements.size() * 2);
 		for (Element e : elements) {
@@ -270,28 +290,35 @@ final class FluxHttpDimension extends TreeDimension implements AttributeSource {
 			}
 		}
 		tree.link(links);
-		reloadAttributes();
-	}
-
-	private void reloadAttributes() {
+		Map<String, Integer> attributeElementIds = new ConcurrentHashMap<>();
+		Map<Integer, String> attributeKeysById = new ConcurrentHashMap<>();
+		Content result = new Content(tree, attributeElementIds, attributeKeysById);
 		if (attributeDimensionId < 0 || attributeCubeId < 0) {
-			return;
+			return result;
 		}
 		for (Element a : readElements(attributeDimensionId)) {
 			TreeAttribute attribute = tree.defineAttribute(a.name(), a.type());
 			attributeElementIds.put(attribute.getKey(), a.id());
 			attributeKeysById.put(a.id(), attribute.getKey());
 		}
+		return result;
 	}
 
-	/** Runs a write: the server first, then the tree again. */
+	/**
+	 * Runs a write: the server first, then the tree again. If either fails, what the server holds now is unknown: the
+	 * dimension is read again on next use.
+	 */
 	private void write(Runnable serverCall) {
 		database.checkWritable();
 		lock.writeLock().lock();
 		try {
-			serverCall.run();
-			reloadAll();
-			loaded = true;
+			Content read = null;
+			try {
+				serverCall.run();
+				read = read();
+			} finally {
+				content = read;
+			}
 		} finally {
 			database.setDirty(true);
 			lock.writeLock().unlock();
@@ -357,9 +384,7 @@ final class FluxHttpDimension extends TreeDimension implements AttributeSource {
 
 	@Override
 	public void removeElements(IElement[] elements) {
-		database.checkWritable();
-		lock.writeLock().lock();
-		try {
+		write(() -> {
 			long[] ids = new long[elements.length];
 			for (int i = 0; i < elements.length; i++) {
 				IElement existing = getElementById(elements[i].getId());
@@ -377,11 +402,7 @@ final class FluxHttpDimension extends TreeDimension implements AttributeSource {
 				g.writeEndArray();
 				g.writeEndObject();
 			});
-			super.removeElements(elements);
-		} finally {
-			database.setDirty(true);
-			lock.writeLock().unlock();
-		}
+		});
 	}
 
 	@Override
@@ -557,8 +578,9 @@ final class FluxHttpDimension extends TreeDimension implements AttributeSource {
 			IElement created = attributeDimension().getElementByName(name);
 			TreeAttribute attribute = super.addAttribute(name, type);
 			if (created != null) {
-				attributeElementIds.put(attribute.getKey(), created.getId().intValue());
-				attributeKeysById.put(created.getId().intValue(), attribute.getKey());
+				Content c = content();
+				c.attributeElementIds().put(attribute.getKey(), created.getId().intValue());
+				c.attributeKeysById().put(created.getId().intValue(), attribute.getKey());
 			}
 			return attribute;
 		} finally {
@@ -581,14 +603,15 @@ final class FluxHttpDimension extends TreeDimension implements AttributeSource {
 		try {
 			requireAttributeBacking();
 			FluxHttpDimension attributeDimension = attributeDimension();
+			Content c = content();
 			List<IElement> elements = new ArrayList<>(attributes.length);
 			for (IAttribute a : attributes) {
 				IElement e = attributeDimension.getElementByName(a.getName());
 				if (e != null) {
 					elements.add(e);
-					attributeKeysById.remove(e.getId().intValue());
+					c.attributeKeysById().remove(e.getId().intValue());
 				}
-				attributeElementIds.remove(a.getKey());
+				c.attributeElementIds().remove(a.getKey());
 			}
 			super.removeAttributes(attributes);
 			if (!elements.isEmpty()) {
@@ -646,15 +669,17 @@ final class FluxHttpDimension extends TreeDimension implements AttributeSource {
 
 	@Override
 	public Object resolve(TreeElement element, IAttribute attribute) {
-		if (attributeDimensionId < 0 || attributeCubeId < 0 || !attributeElementIds.containsKey(attribute.getKey())) {
+		if (attributeDimensionId < 0 || attributeCubeId < 0) {
 			return null;
 		}
-		if (!attributeValuesLoaded) {
-			loadAllAttributeValues();
+		Content c = content();
+		if (!c.attributeElementIds().containsKey(attribute.getKey())) {
+			return null;
 		}
+		loadAllAttributeValues(c);
 		Map<String, Object> values = element.getStoredAttributes();
 		if (values == null || !values.containsKey(attribute.getKey())) {
-			TreeElement current = tree.getById(element.getId());
+			TreeElement current = c.tree().getById(element.getId());
 			if (current != null && current != element) {
 				values = current.getStoredAttributes();
 			}
@@ -664,36 +689,42 @@ final class FluxHttpDimension extends TreeDimension implements AttributeSource {
 
 	@Override
 	public void beforeAttributesRead(TreeElement element) {
-		if (attributeValuesLoaded || loadingAttributeValues || attributeDimensionId < 0 || attributeCubeId < 0 || lock.isWriteLockedByCurrentThread()) {
+		if (attributeDimensionId < 0 || attributeCubeId < 0 || lock.isWriteLockedByCurrentThread() || Thread.holdsLock(attributeValuesLock)) {
 			return;
 		}
-		loadAllAttributeValues();
+		loadAllAttributeValues(content());
 	}
 
 	@Override
 	public void preloadAttributes(Collection<? extends IAttribute> attributes) {
-		if (attributes != null && !attributes.isEmpty() && !attributeValuesLoaded && attributeDimensionId >= 0 && attributeCubeId >= 0) {
-			loadAllAttributeValues();
+		if (attributes != null && !attributes.isEmpty() && attributeDimensionId >= 0 && attributeCubeId >= 0) {
+			loadAllAttributeValues(content());
 		}
 	}
 
-	/** Every value of the attribute cube in one streamed export, merged into the elements' stored attributes. */
-	private synchronized void loadAllAttributeValues() {
-		if (attributeValuesLoaded) {
+	/**
+	 * Every value of the attribute cube in one streamed export, merged into the stored attributes of {@code c}'s elements.
+	 * A second thread waits for the first one's values. Nothing in here takes the dimension's lock: a writer that holds it
+	 * may wait here.
+	 */
+	private void loadAllAttributeValues(Content c) {
+		if (attributeValuesOf == c) {
 			return;
 		}
-		loadingAttributeValues = true;
-		try {
+		synchronized (attributeValuesLock) {
+			if (attributeValuesOf == c) {
+				return;
+			}
 			Map<TreeElement, Map<String, Object>> loadedValues = new IdentityHashMap<>();
 			FluxHttpCellsExporter.readStream(client(), database.path() + "/cubes/" + attributeCubeId + "/cells/export", g -> {
 				g.writeStartObject();
 				g.writeEndObject();
 			}, null, (path, value) -> {
-				String key = attributeKeysById.get(path[0]);
+				String key = c.attributeKeysById().get(path[0]);
 				if (key == null || value == null) {
 					return;
 				}
-				TreeElement target = tree.getById(path[1]);
+				TreeElement target = c.tree().getById(path[1]);
 				if (target != null) {
 					loadedValues.computeIfAbsent(target, t -> new HashMap<>(4)).put(key, value);
 				}
@@ -707,9 +738,7 @@ final class FluxHttpDimension extends TreeDimension implements AttributeSource {
 				}
 				entry.getKey().setAttributes(merged);
 			}
-			attributeValuesLoaded = true;
-		} finally {
-			loadingAttributeValues = false;
+			attributeValuesOf = c;
 		}
 	}
 }

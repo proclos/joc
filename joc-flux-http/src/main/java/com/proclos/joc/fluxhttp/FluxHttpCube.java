@@ -238,7 +238,7 @@ final class FluxHttpCube implements ICube {
 				} catch (FluxHttpClient.Problem p) {
 					StaleElementException stale = staleElement(p, paths, start);
 					if (stale == null) {
-						throw p.toOlapException();
+						throw p.toOlapException(start);
 					}
 					if (stale.getFailedIndex() > start) {
 						putCells(paths, values, start, stale.getFailedIndex(), add, splash);
@@ -269,8 +269,11 @@ final class FluxHttpCube implements ICube {
 				continue;
 			}
 			try {
-				client().get(database.path() + "/dimensions/" + dimensionIds[j] + "/elements/" + path[j].getId().intValue());
-			} catch (OlapException gone) {
+				client().getOrProblem(database.path() + "/dimensions/" + dimensionIds[j] + "/elements/" + path[j].getId().intValue());
+			} catch (FluxHttpClient.Problem answer) {
+				if (answer.status() != 404) { // only "not found" says that the element is gone
+					throw answer.toOlapException();
+				}
 				IDimension dimension = database.getDimensionById(dimensionIds[j]);
 				return new StaleElementException(failed, j, dimension != null ? dimension.getName() : String.valueOf(dimensionIds[j]), path[j].getName());
 			}

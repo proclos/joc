@@ -504,4 +504,58 @@ class FluxHttpDriverTest {
 				new CellLoadContext(SplashMode.SPLASH_DEFAULT, 1000, false, false), null));
 		assertTrue(other2.getMessage().contains("(item 0 of the request)"), other2.getMessage());
 	}
+
+	@Test
+	void aDimensionFromTheListLoadsItsElementsWhenAsked() {
+		IConnection other = connect();
+		try {
+			for (IDimension d : other.getDatabaseByName(db.getName()).getDimensions(false)) {
+				assertEquals(3, d.getElements().length, d.getName());
+			}
+			IDimension region = other.getDatabaseByName(db.getName()).getDimensionByName("Region");
+			region.unload();
+			assertEquals(3, region.getElements().length, "a reference kept over an unload");
+		} finally {
+			other.close();
+		}
+	}
+
+	/** Readers see the elements of before or after a write, never a part of them. */
+	@Test
+	void readersSeeWholeDimensionsWhileAJobAddsElements() throws Exception {
+		IDimension region = db.getDimensionByName("Region");
+		String[] names = new String[3000];
+		ElementType[] types = new ElementType[names.length];
+		for (int i = 0; i < names.length; i++) {
+			names[i] = "Shop " + i;
+			types[i] = ElementType.ELEMENT_NUMERIC;
+		}
+		region.addElements(names, types);
+		java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean();
+		java.util.concurrent.atomic.AtomicReference<String> problem = new java.util.concurrent.atomic.AtomicReference<>();
+		Thread reader = new Thread(() -> {
+			int least = names.length + 3;
+			while (!done.get()) {
+				try {
+					int n = region.getElements().length;
+					if (n < least || region.getElementByName("Total") == null || region.getElementByName("Total").getChildren().length != 2) {
+						problem.set("saw " + n + " elements after " + least);
+						return;
+					}
+					least = n;
+				} catch (RuntimeException e) {
+					problem.set(e.toString());
+					return;
+				}
+			}
+		});
+		reader.start();
+		for (int i = 0; i < 20; i++) {
+			region.addBaseElement("New " + i, ElementType.ELEMENT_NUMERIC);
+		}
+		done.set(true);
+		reader.join(10_000);
+		assertEquals(null, problem.get());
+		assertEquals(names.length + 23, region.getElements().length);
+	}
 }
