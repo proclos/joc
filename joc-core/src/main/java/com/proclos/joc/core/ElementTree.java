@@ -69,7 +69,8 @@ public class ElementTree {
 	private final Map<Long, TreeElement> byId = new HashMap<>();
 	/** The elements without parents, in order. A linked map used as an identity set. */
 	private final Map<TreeElement, Boolean> roots = new LinkedHashMap<>();
-	private final Map<String, TreeAttribute> attributes = new LinkedHashMap<>();
+	/** Never changed, only replaced: an attribute may be added while others read the list. */
+	private volatile Map<String, TreeAttribute> attributes = Map.of();
 	private AttributeSource attributeSource;
 	private long lastLocalId;
 
@@ -339,7 +340,7 @@ public class ElementTree {
 		byKey.clear();
 		byId.clear();
 		roots.clear();
-		attributes.clear();
+		attributes = Map.of();
 	}
 
 	public int size() {
@@ -679,7 +680,9 @@ public class ElementTree {
 			log.log(Level.WARNING, "Attribute " + name + " already exists in " + this.name + " with type " + existing.getType() + "; it now has type "
 					+ attribute.getType() + ".");
 		}
-		attributes.put(attribute.getKey(), attribute);
+		Map<String, TreeAttribute> next = new LinkedHashMap<>(attributes);
+		next.put(attribute.getKey(), attribute);
+		attributes = next;
 		return attribute;
 	}
 
@@ -695,7 +698,9 @@ public class ElementTree {
 
 	/** Removes an attribute's definition and its values of every element. */
 	public void removeAttribute(IAttribute attribute) {
-		attributes.remove(attribute.getKey());
+		Map<String, TreeAttribute> remaining = new LinkedHashMap<>(attributes);
+		remaining.remove(attribute.getKey());
+		attributes = remaining;
 		String key = attribute.getKey();
 		for (TreeElement e : byKey.values()) {
 			Map<String, Object> values = e.getStoredAttributes();
