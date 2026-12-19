@@ -30,6 +30,7 @@ import java.util.Map.Entry;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -52,7 +53,6 @@ import com.proclos.joc.palo.http.Helpers;
 import com.proclos.joc.IAttribute;
 import com.proclos.joc.IConsolidation;
 import com.proclos.joc.ICube.CellsExportType;
-import com.proclos.joc.ICubeInfo;
 import com.proclos.joc.IDatabase;
 import com.proclos.joc.IDimension;
 import com.proclos.joc.IDimensionInfo;
@@ -197,6 +197,7 @@ public class Dimension extends TreeDimension {
 	 *             exception from the library itself
 	 */
 	public TreeAttribute addAttribute(String name, ElementType type) throws JocException, OlapException {
+		databaseLock().lock();
 		try {
 			lock.writeLock().lock();
 			getAttributeDimension().addBaseElement(name, type); // add as element in attribute dimension
@@ -204,6 +205,7 @@ public class Dimension extends TreeDimension {
 		} finally {
 			database.setDirty(true);
 			lock.writeLock().unlock();
+			databaseLock().unlock();
 		}
 	}
 
@@ -220,6 +222,7 @@ public class Dimension extends TreeDimension {
 	 *             exception from the library itself
 	 */
 	public void addAttributes(String[] names, ElementType[] types) throws JocException, OlapException {
+		databaseLock().lock();
 		try {
 			lock.writeLock().lock();
 			getAttributeDimension().addElements(names, types);
@@ -227,6 +230,7 @@ public class Dimension extends TreeDimension {
 		} finally {
 			database.setDirty(true);
 			lock.writeLock().unlock();
+			databaseLock().unlock();
 		}
 	}
 
@@ -271,6 +275,7 @@ public class Dimension extends TreeDimension {
 	 *             exception from the library itself
 	 */
 	public void removeAttributes(IAttribute[] attributes) throws OlapException, JocException {
+		databaseLock().lock();
 		try {
 			lock.writeLock().lock();
 			List<IElement> elements = Arrays.asList(attributes).stream().map(a -> getAttributeDimension().getElementByName(a.getName())).filter(e -> e != null).collect(Collectors.toList());
@@ -279,6 +284,7 @@ public class Dimension extends TreeDimension {
 		} finally {
 			database.setDirty(true);
 			lock.writeLock().unlock();
+			databaseLock().unlock();
 		}
 	}
 
@@ -295,6 +301,7 @@ public class Dimension extends TreeDimension {
 	 *             exception from the library itself
 	 */
 	public void removeAttributeValues(IAttribute attribute, IElement[] elements) throws JocException, OlapException {
+		databaseLock().lock();
 		try {
 			lock.writeLock().lock();
 			if (elements.length > 0) {
@@ -305,6 +312,7 @@ public class Dimension extends TreeDimension {
 		} finally {
 			database.setDirty(true);
 			lock.writeLock().unlock();
+			databaseLock().unlock();
 		}
 	}
 
@@ -323,6 +331,7 @@ public class Dimension extends TreeDimension {
 	 *             exception from the library itself
 	 */
 	public void addAttributeValues(IAttribute attribute, IElement[] elements, Object[] values) throws JocException, OlapException {
+		databaseLock().lock();
 		try {
 			lock.writeLock().lock();
 			if (elements.length > 0) {
@@ -336,6 +345,7 @@ public class Dimension extends TreeDimension {
 		} finally {
 			database.setDirty(true);
 			lock.writeLock().unlock();
+			databaseLock().unlock();
 		}
 	}
 
@@ -765,6 +775,20 @@ public class Dimension extends TreeDimension {
 		return this.database.getDimensionById(info.getAttributeDimensionId());
 	}
 
+	/** The attribute cube's dimensions, not loaded (getDimensionById would load them, this one again among them). */
+	private IDimension[] attributeCubeDimensions() {
+		Map<Integer, IDimension> byId = Arrays.stream(database.getDimensions()).collect(Collectors.toMap(d -> d.getId().intValue(), Function.identity()));
+		return Arrays.stream(database.getCubeById(info.getAttributeCubeId()).getCubeInfo().getDimensionIds()).mapToObj(byId::get).toArray(IDimension[]::new);
+	}
+
+	/**
+	 * The database's read lock. Whatever needs the database while it holds this dimension's write lock takes it first: the
+	 * order is database, then dimension, as in the database's own methods (unload, removeDimension).
+	 */
+	private Lock databaseLock() {
+		return ((Database) database).readLock();
+	}
+
 	private void refreshElements(Set<String> names) {
 		String[][] response = dimensionhandler.getElementsRaw(getIntId(), database);
 		for (int i = 1; i < response.length; i++) {
@@ -787,6 +811,7 @@ public class Dimension extends TreeDimension {
 	}
 
 	public IDimension load() {
+		databaseLock().lock();
 		try {
 			lock.writeLock().lock();
 			log.debug("Starting to load dimension: " + getName());
@@ -802,24 +827,13 @@ public class Dimension extends TreeDimension {
 				}
 				int attributesNum = tree.attributes().size();
 
+				// resolved here, not in the side thread: it would wait for the database's lock behind a waiting writer, which waits for us
+				IDimension[] cubeDimensions = !DimensionType.DIMENSION_ATTRIBUTE.equals(getType()) && attributesNum > 0 ? attributeCubeDimensions() : null;
+
 				CompletableFuture<String[][]> elementFuture = CompletableFuture.supplyAsync(() -> dimensionhandler.getElementsRaw(getIntId(), database), PaloExecutors.POOL);
-				CompletableFuture<HashMap<List<Integer>, Cell>> attributeFuture = CompletableFuture.supplyAsync(() -> {
-					// if this dim has an attribute dimension
-					if (!DimensionType.DIMENSION_ATTRIBUTE.equals(getType()) && attributesNum > 0) {
-						ICubeInfo attInfo = database.getCubeById(info.getAttributeCubeId()).getCubeInfo();
-						Map<Integer, IDimension> lookup = Arrays.asList(database.getDimensions()).stream()
-								.collect(Collectors.toMap(d -> d.getId().intValue(), Function.identity())); // do not use database.getDimensionById, since this would implicitly load th dimension, which may lead to recursion here in
-																											// attribute cubes.
-						IDimension[] cubeDimensions = new IDimension[attInfo.getDimensionIds().length];
-						for (int i = 0; i < attInfo.getDimensionIds().length; i++) {
-							cubeDimensions[i] = lookup.get(attInfo.getDimensionIds()[i]);
-						}
-						return dimensionhandler.getCubeHandler().extractCellsMap(database.getId(), info.getAttributeCubeId(), CellsExportType.BOTH, 10000000,
-								true, false, true, new IElement[][] { null, null }, cubeDimensions);
-					} else {
-						return null;
-					}
-				}, PaloExecutors.POOL);
+				CompletableFuture<HashMap<List<Integer>, Cell>> attributeFuture = CompletableFuture.supplyAsync(() -> cubeDimensions == null ? null
+						: dimensionhandler.getCubeHandler().extractCellsMap(database.getId(), info.getAttributeCubeId(), CellsExportType.BOTH, 10000000, true, false,
+								true, new IElement[][] { null, null }, cubeDimensions), PaloExecutors.POOL);
 
 				try {
 					String[][] response = elementFuture.get();
@@ -886,6 +900,7 @@ public class Dimension extends TreeDimension {
 		} finally {
 			timestamp = System.currentTimeMillis();
 			lock.writeLock().unlock();
+			databaseLock().unlock();
 		}
 	}
 

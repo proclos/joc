@@ -97,6 +97,8 @@ class PaloServerTest {
 		IDatabase db = connection.addDatabase(NAME);
 		IDimension dim = db.addDimension("Dim");
 		dim.addElements(new String[] { "A" }, new ElementType[] { ElementType.ELEMENT_NUMERIC });
+		dim.addAttribute("Title", ElementType.ELEMENT_STRING);
+		dim.addAttributeValues(dim.getAttributeByName("Title"), new IElement[] { dim.getElementByName("A") }, new Object[] { "Erster" });
 		db.addCube("Cube", new IDimension[] { dim });
 		write(db, 10);
 		String zip = "joctest" + System.currentTimeMillis() + ".zip"; // the server doesn't overwrite a file
@@ -115,6 +117,8 @@ class PaloServerTest {
 		connection.save(true);
 		IConnection second = connect();
 		assertEquals(11.0, read(second), "another session");
+		IDimension loaded = second.getDatabaseByName(NAME).getDimensionByName("Dim");
+		assertEquals("Erster", loaded.getElementByName("A").getAttributeValue(loaded.getAttributeByName("Title")));
 		second.close();
 		Files.delete(local.resolve(zip));
 		Files.delete(local.resolve("joctest-bad.zip"));

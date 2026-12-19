@@ -10,16 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.net.InetAddress;
-import java.net.ServerSocket;
-import java.net.Socket;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -32,14 +24,13 @@ import org.junit.jupiter.api.Test;
 
 import com.proclos.joc.IConnection;
 import com.proclos.joc.IDatabase.DatabaseType;
-import com.proclos.joc.JocConnectionProperties;
 import com.proclos.joc.JocException;
 import com.proclos.joc.OlapException;
 
 /** {@link Connection#restoreDatabase} against a small stand-in for the server that knows database names only. */
 class RestoreDatabaseTest {
 
-	private ServerSocket server;
+	private PaloStub server;
 	private final Map<Integer, String> databases = new ConcurrentHashMap<>(new TreeMap<>(Map.of(1, "Sales", 2, "Other")));
 	/** The requests that change something, as {@code destroy 1}. */
 	private final List<String> changes = new CopyOnWriteArrayList<>();
@@ -49,20 +40,8 @@ class RestoreDatabaseTest {
 
 	@BeforeEach
 	void start() throws IOException {
-		server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
-		Thread.ofVirtual().start(() -> {
-			while (true) {
-				try {
-					Socket s = server.accept();
-					Thread.ofVirtual().start(() -> serve(s));
-				} catch (IOException e) {
-					return; // closed
-				}
-			}
-		});
-		connection = new PaloDriver().connect(PaloDriver.url("127.0.0.1", String.valueOf(server.getLocalPort())),
-				JocConnectionProperties.empty().with(JocConnectionProperties.USER, "admin").with(JocConnectionProperties.PASSWORD, "admin"));
-		connection.open();
+		server = new PaloStub(this::answer);
+		connection = server.connect();
 	}
 
 	@AfterEach
@@ -71,58 +50,37 @@ class RestoreDatabaseTest {
 		server.close();
 	}
 
-	private void serve(Socket s) {
-		try (s; BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.US_ASCII))) {
-			for (String line; (line = in.readLine()) != null;) {
-				for (String header; (header = in.readLine()) != null && !header.isEmpty();) {
-					// the request's headers
-				}
-				s.getOutputStream().write(answer(line.split(" ")[1]).getBytes(StandardCharsets.US_ASCII));
-			}
-		} catch (IOException e) {
-			// the client closed the connection
-		}
-	}
-
-	private synchronized String answer(String request) {
-		String path = request.split("\\?")[0];
-		Map<String, String> p = new HashMap<>();
-		for (String s : request.substring(path.length()).replace("?", "").split("&")) {
-			if (s.contains("=")) {
-				p.put(s.substring(0, s.indexOf('=')), URLDecoder.decode(s.substring(s.indexOf('=') + 1), StandardCharsets.UTF_8));
-			}
-		}
+	private synchronized String answer(String path, Map<String, String> p) {
 		String command = path.substring(path.lastIndexOf('/') + 1);
-		int status = 200;
-		String body = "1;\n";
 		if (command.equals(failing)) {
-			status = 400;
-			body = "5006;\"it failed\";\"" + command + "\";\n";
-		} else if (path.equals("/server/info")) {
-			body = "5;1;4;0;0;0;\n";
-		} else if (path.equals("/server/login")) {
-			body = "sid1;3600;\n";
-		} else if (path.equals("/server/databases")) {
-			StringBuilder b = new StringBuilder();
-			databases.forEach((id, name) -> b.append(id).append(";\"").append(name).append("\";0;0;1;0;1;\n"));
-			body = b.toString();
-		} else if (path.equals("/database/create")) {
-			if (databases.containsValue(p.get("new_name"))) {
-				status = 400;
-				body = "2001;\"database name already in use\";\"\";\n";
-			} else {
+			return PaloStub.ERROR + "5006;\"it failed\";\"" + command + "\";\n";
+		}
+		switch (path) {
+			case "/server/databases" -> {
+				StringBuilder b = new StringBuilder();
+				databases.forEach((id, name) -> b.append(id).append(";\"").append(name).append("\";0;0;1;0;1;\n"));
+				return b.toString();
+			}
+			case "/database/create" -> {
+				if (databases.containsValue(p.get("new_name"))) {
+					return PaloStub.ERROR + "2001;\"database name already in use\";\"\";\n";
+				}
 				databases.put(9, p.get("new_name"));
 				changes.add("create " + p.get("external_identifier"));
-				body = "9;\"" + p.get("new_name") + "\";0;0;1;0;1;\n";
+				return "9;\"" + p.get("new_name") + "\";0;0;1;0;1;\n";
 			}
-		} else if (path.equals("/database/destroy")) {
-			databases.remove(Integer.valueOf(p.get("database")));
-			changes.add("destroy " + p.get("database"));
-		} else if (path.equals("/database/rename")) {
-			databases.put(Integer.valueOf(p.get("database")), p.get("new_name"));
-			changes.add("rename " + p.get("database"));
+			case "/database/destroy" -> {
+				databases.remove(Integer.valueOf(p.get("database")));
+				changes.add("destroy " + p.get("database"));
+			}
+			case "/database/rename" -> {
+				databases.put(Integer.valueOf(p.get("database")), p.get("new_name"));
+				changes.add("rename " + p.get("database"));
+			}
+			default -> {
+			}
 		}
-		return "HTTP/1.1 " + status + " Text\r\nContent-Length: " + body.length() + "\r\n\r\n" + body;
+		return "1;\n";
 	}
 
 	private void restore(String name) {

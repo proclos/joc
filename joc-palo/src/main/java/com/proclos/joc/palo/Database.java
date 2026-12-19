@@ -27,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import com.proclos.joc.JocCapability;
@@ -73,6 +74,11 @@ public class Database implements IDatabase {
 		this.name = name;
 		this.type = type;
 		this.info = new DatabaseInfo(cubesNumber, dimensionsNumber, status);
+	}
+
+	/** For this database's dimensions, see Dimension.databaseLock. */
+	Lock readLock() {
+		return lock.readLock();
 	}
 
 	private String getKey(String name) {
