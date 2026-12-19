@@ -56,7 +56,7 @@ import com.proclos.joc.core.TreeElement;
  *
  * <p>Threads: readers take no lock. A reload builds a new tree and then puts it in the old one's place ({@link Content}),
  * so a reader sees the elements of before or after, never a part of them; a reload that fails leaves the dimension not
- * loaded, and the next read loads it.
+ * loaded, and the next read loads it. Whoever holds this dimension's lock may use the database's lists, which take no lock.
  */
 final class FluxHttpDimension extends TreeDimension implements AttributeSource {
 
@@ -67,8 +67,8 @@ final class FluxHttpDimension extends TreeDimension implements AttributeSource {
 	/** What was read from the server; {@code null}: not loaded. */
 	private volatile Content content;
 	private volatile long lastUse;
-	private int attributeDimensionId = -1;
-	private int attributeCubeId = -1;
+	private volatile int attributeDimensionId = -1;
+	private volatile int attributeCubeId = -1;
 	/** The content whose elements hold their attribute values; another one than {@link #content}: not loaded yet. */
 	private volatile Content attributeValuesOf;
 

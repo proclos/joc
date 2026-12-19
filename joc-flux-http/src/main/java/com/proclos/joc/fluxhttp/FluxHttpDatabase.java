@@ -44,15 +44,23 @@ final class FluxHttpDatabase implements IDatabase {
 	private final int id;
 	private final DatabaseType type;
 	private volatile String name;
-	private boolean loaded;
-	private Map<String, FluxHttpDimension> dimensionsByName = new LinkedHashMap<>();
-	private Map<Integer, FluxHttpDimension> dimensionsById = new HashMap<>();
-	private Map<String, FluxHttpCube> cubesByName = new LinkedHashMap<>();
-	private Map<Integer, FluxHttpCube> cubesById = new HashMap<>();
+	/**
+	 * What was read from the server; {@code null}: not loaded. Changed only under this object's monitor, read without it: a
+	 * dimension asks for its attribute dimension and cube while it holds its own lock, and whoever holds the monitor (unload,
+	 * removeDimension) may be waiting for that lock.
+	 */
+	private volatile Structure structure;
 	private final AtomicLong writes = new AtomicLong();
 	private final AtomicLong savedWrites = new AtomicLong();
 	private final AtomicLong backedUpWrites = new AtomicLong();
 	private volatile Instant lastModified = Instant.now();
+
+	/** One reading of the dimension and cube lists, never changed afterwards. */
+	private record Structure(Map<String, FluxHttpDimension> dimensionsByName, Map<Integer, FluxHttpDimension> dimensionsById,
+			Map<String, FluxHttpCube> cubesByName, Map<Integer, FluxHttpCube> cubesById) {
+
+		static final Structure EMPTY = new Structure(Map.of(), Map.of(), Map.of(), Map.of());
+	}
 
 	FluxHttpDatabase(FluxHttpConnection connection, int id, String name, DatabaseType type) {
 		this.connection = connection;
@@ -101,29 +109,40 @@ final class FluxHttpDatabase implements IDatabase {
 	}
 
 	@Override
-	public synchronized IDatabaseInfo getDatabaseInfo() {
-		return new DatabaseInfo(String.valueOf(cubesByName.size()), String.valueOf(dimensionsByName.size()), loaded ? "1" : "0");
+	public IDatabaseInfo getDatabaseInfo() {
+		Structure s = structure;
+		Structure known = s == null ? Structure.EMPTY : s;
+		return new DatabaseInfo(String.valueOf(known.cubesByName().size()), String.valueOf(known.dimensionsByName().size()), s != null ? "1" : "0");
 	}
 
 	// ---- structure
 
 	@Override
-	public synchronized IDatabase load() {
-		if (!loaded) {
-			readStructure();
-			loaded = true;
-		}
+	public IDatabase load() {
+		structure();
 		return this;
 	}
 
+	/** The lists, read from the server if they aren't there. */
+	private Structure structure() {
+		Structure s = structure;
+		if (s != null) {
+			return s;
+		}
+		synchronized (this) {
+			return structure != null ? structure : readStructure();
+		}
+	}
+
 	/** Reads the dimension and cube lists, keeping the objects of those still there and linking attribute backing by name. */
-	private void readStructure() {
+	private synchronized Structure readStructure() {
+		Structure before = structure == null ? Structure.EMPTY : structure;
 		Map<String, FluxHttpDimension> dimsByName = new LinkedHashMap<>();
 		Map<Integer, FluxHttpDimension> dimsById = new HashMap<>();
 		for (JsonNode d : client().get(path() + "/dimensions?limit=1000000").path("items")) {
 			int dimId = d.get("id").asInt();
 			String dimName = d.get("name").asText();
-			FluxHttpDimension dim = dimensionsById.get(dimId);
+			FluxHttpDimension dim = before.dimensionsById().get(dimId);
 			if (dim == null) {
 				dim = new FluxHttpDimension(this, dimId, dimName, Wire.dimensionType(d.path("type").asText("normal")));
 			} else if (!dim.getName().equals(dimName)) {
@@ -137,7 +156,7 @@ final class FluxHttpDatabase implements IDatabase {
 		for (JsonNode c : client().get(path() + "/cubes?limit=1000000").path("items")) {
 			int cubeId = c.get("id").asInt();
 			String cubeName = c.get("name").asText();
-			FluxHttpCube cube = cubesById.get(cubeId);
+			FluxHttpCube cube = before.cubesById().get(cubeId);
 			if (cube == null) {
 				int[] dims = new int[c.path("dimensions").size()];
 				for (int i = 0; i < dims.length; i++) {
@@ -157,33 +176,29 @@ final class FluxHttpDatabase implements IDatabase {
 				dim.setAttributeBacking(attrDim == null ? -1 : attrDim.getId().intValue(), attrCube == null ? -1 : attrCube.getId());
 			}
 		}
-		for (FluxHttpDimension gone : dimensionsById.values()) {
+		for (FluxHttpDimension gone : before.dimensionsById().values()) {
 			if (!dimsById.containsKey(gone.getId().intValue())) {
 				gone.unload();
 			}
 		}
-		dimensionsByName = dimsByName;
-		dimensionsById = dimsById;
-		cubesByName = cbsByName;
-		cubesById = cbsById;
+		structure = new Structure(dimsByName, dimsById, cbsByName, cbsById);
+		return structure;
 	}
 
 	/** After a change of the structure: the lists again, and the system dimension's elements on next use. */
-	private void structureChanged() {
-		readStructure();
-		FluxHttpDimension system = dimensionsByName.get(key(SYSTEM_DIMENSION));
+	private Structure structureChanged() {
+		Structure now = readStructure();
+		FluxHttpDimension system = now.dimensionsByName().get(key(SYSTEM_DIMENSION));
 		if (system != null) {
 			system.unload();
 		}
 		setDirty(true);
+		return now;
 	}
 
 	@Override
 	public IDimension[] getDimensions() {
-		load();
-		synchronized (this) {
-			return dimensionsByName.values().toArray(new IDimension[0]);
-		}
+		return structure().dimensionsByName().values().toArray(new IDimension[0]);
 	}
 
 	@Override
@@ -199,36 +214,24 @@ final class FluxHttpDatabase implements IDatabase {
 
 	@Override
 	public IDimension getDimensionByName(String name) {
-		load();
-		FluxHttpDimension d;
-		synchronized (this) {
-			d = name == null ? null : dimensionsByName.get(key(name));
-		}
+		FluxHttpDimension d = name == null ? null : structure().dimensionsByName().get(key(name));
 		return d == null ? null : d.load();
 	}
 
 	@Override
 	public IDimension getDimensionById(int id) {
-		load();
-		FluxHttpDimension d;
-		synchronized (this) {
-			d = dimensionsById.get(id);
-		}
+		FluxHttpDimension d = structure().dimensionsById().get(id);
 		return d == null ? null : d.load();
 	}
 
 	/** The dimension object without loading its elements (cubes name their dimensions this way). */
-	synchronized FluxHttpDimension dimension(int id) {
-		load();
-		return dimensionsById.get(id);
+	FluxHttpDimension dimension(int id) {
+		return structure().dimensionsById().get(id);
 	}
 
 	@Override
 	public ICube[] getCubes() {
-		load();
-		synchronized (this) {
-			return cubesByName.values().toArray(new ICube[0]);
-		}
+		return structure().cubesByName().values().toArray(new ICube[0]);
 	}
 
 	@Override
@@ -255,18 +258,12 @@ final class FluxHttpDatabase implements IDatabase {
 
 	@Override
 	public ICube getCubeByName(String name) {
-		load();
-		synchronized (this) {
-			return name == null ? null : cubesByName.get(key(name));
-		}
+		return name == null ? null : structure().cubesByName().get(key(name));
 	}
 
 	@Override
 	public ICube getCubeById(int id) {
-		load();
-		synchronized (this) {
-			return cubesById.get(id);
-		}
+		return structure().cubesById().get(id);
 	}
 
 	@Override
@@ -277,15 +274,13 @@ final class FluxHttpDatabase implements IDatabase {
 	@Override
 	public synchronized IDimension addDimension(String name, DimensionType type) {
 		checkWritable();
-		load();
 		JsonNode d = client().post(path() + "/dimensions", g -> {
 			g.writeStartObject();
 			g.writeStringField("name", name);
 			g.writeStringField("type", Wire.dimensionType(type));
 			g.writeEndObject();
 		});
-		structureChanged();
-		return dimensionsById.get(d.get("id").asInt()).load();
+		return structureChanged().dimensionsById().get(d.get("id").asInt()).load();
 	}
 
 	@Override
@@ -299,10 +294,10 @@ final class FluxHttpDatabase implements IDatabase {
 		if (dimensions == null || dimensions.length == 0) {
 			throw new JocException("Cube " + name + " cannot be created, at least one dimension should be specified.");
 		}
-		load();
+		Structure s = structure();
 		long[] ids = new long[dimensions.length];
 		for (int i = 0; i < dimensions.length; i++) {
-			FluxHttpDimension d = dimensionsByName.get(key(dimensions[i].getName()));
+			FluxHttpDimension d = s.dimensionsByName().get(key(dimensions[i].getName()));
 			if (d == null) {
 				throw new JocException("Cube " + name + " cannot be created, dimension " + dimensions[i].getName() + " does not exist.");
 			}
@@ -319,9 +314,9 @@ final class FluxHttpDatabase implements IDatabase {
 			g.writeStringField("type", Wire.cubeType(type));
 			g.writeEndObject();
 		});
-		readStructure();
+		Structure now = readStructure();
 		setDirty(true);
-		return cubesById.get(c.get("id").asInt());
+		return now.cubesById().get(c.get("id").asInt());
 	}
 
 	@Override
@@ -343,7 +338,7 @@ final class FluxHttpDatabase implements IDatabase {
 	@Override
 	public synchronized void renameDimension(String oldName, String newName) {
 		checkWritable();
-		FluxHttpDimension d = dimensionsByName.get(key(oldName));
+		FluxHttpDimension d = structure().dimensionsByName().get(key(oldName));
 		if (d == null) {
 			throw new JocException("Dimension " + oldName + " does not exist in database " + name + ".");
 		}
@@ -358,7 +353,7 @@ final class FluxHttpDatabase implements IDatabase {
 	@Override
 	public synchronized void renameCube(String oldName, String newName) {
 		checkWritable();
-		ICube c = cubesByName.get(key(oldName));
+		ICube c = structure().cubesByName().get(key(oldName));
 		if (c == null) {
 			throw new JocException("Cube " + oldName + " does not exist in database " + name + ".");
 		}
@@ -395,28 +390,24 @@ final class FluxHttpDatabase implements IDatabase {
 
 	@Override
 	public synchronized void unload() {
-		for (FluxHttpDimension d : dimensionsById.values()) {
-			d.unload();
+		Structure s = structure;
+		if (s != null) {
+			for (FluxHttpDimension d : s.dimensionsById().values()) {
+				d.unload();
+			}
+			structure = null; // last: a thread that holds one of their locks still finds the lists and goes on
 		}
-		dimensionsByName = new LinkedHashMap<>();
-		dimensionsById = new HashMap<>();
-		cubesByName = new LinkedHashMap<>();
-		cubesById = new HashMap<>();
-		loaded = false;
 	}
 
 	@Override
-	public synchronized boolean isLoaded() {
-		return loaded;
+	public boolean isLoaded() {
+		return structure != null;
 	}
 
 	@Override
 	public void checkUnload(long expiry) {
-		List<FluxHttpDimension> dims;
-		synchronized (this) {
-			dims = new ArrayList<>(dimensionsById.values());
-		}
-		for (FluxHttpDimension d : dims) {
+		Structure s = structure;
+		for (FluxHttpDimension d : s == null ? List.<FluxHttpDimension>of() : s.dimensionsById().values()) {
 			d.checkUnload(expiry);
 		}
 	}
