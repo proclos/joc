@@ -19,6 +19,7 @@
 
 package com.proclos.joc.palo.http;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 
@@ -44,33 +45,35 @@ public class FixedLengthInputStream extends InputStream {
 	 * read one byte
 	 */
 	public final synchronized int read() throws IOException {
-		if (isClosed)
-			throw new IOException("InputStream is closed!");
-
-		if (bytesRead >= maximumBytes)
-			return -1;
-
-		bytesRead++;
-		return this.inStream.read();
+		byte[] one = new byte[1];
+		return read(one, 0, 1) < 0 ? -1 : one[0] & 0xff;
 	}
 
 	/**
 	 * read specific number of bytes
 	 */
 	public final int read(byte[] b) throws IOException {
+		return read(b, 0, b.length);
+	}
+
+	/**
+	 * @throws EOFException if the server closed the connection before the announced length: what came so far is not the answer
+	 */
+	@Override
+	public final synchronized int read(byte[] b, int off, int length) throws IOException {
 		if (isClosed)
 			throw new IOException("InputStream is closed!");
+
+		if (length == 0)
+			return 0;
 
 		if (bytesRead >= maximumBytes)
 			return -1;
 
-		int len = b.length;
-
-		// check length
-		if (bytesRead + len > maximumBytes) {
-			len = (int) (maximumBytes - bytesRead);
+		int count = this.inStream.read(b, off, Math.min(length, maximumBytes - bytesRead));
+		if (count < 0) {
+			throw new EOFException("The OLAP server's answer ended after " + bytesRead + " of " + maximumBytes + " bytes.");
 		}
-		int count = this.inStream.read(b, 0, len);
 		bytesRead += count;
 		return count;
 	}
@@ -79,17 +82,7 @@ public class FixedLengthInputStream extends InputStream {
 	 * closes the stream
 	 */
 	public final synchronized void close() throws IOException {
-		if (!isClosed) {
-			try {
-				// we read until end:
-				byte bytes[] = new byte[1024];
-				while (this.read(bytes) >= 0 && !Thread.interrupted()) {
-					;
-				}
-			} finally {
-				isClosed = true;
-			}
-		}
+		isClosed = true;
 	}
 
 }

@@ -21,8 +21,10 @@ package com.proclos.joc.palo.http;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.util.zip.GZIPInputStream;
 
 import org.apache.logging.log4j.Logger;
@@ -48,60 +50,42 @@ public class ChunkedTransferHandler {
 	public InputStream getUncompressedInputStream(InputStream inStream) throws IOException {
 
 		log.debug("Getting response with gzip compression");
-		ByteArrayOutputStream baos = new ByteArrayOutputStream();
-		try {
-			int ch;
-			while (((ch = inStream.read()) >= 0) && !Thread.currentThread().isInterrupted()) {
-
-				String chunkSizeHexa = "";
-				while ((char) ch != '\r') {
-					chunkSizeHexa += (char) ch;
-					ch = inStream.read();
-				}
-				ch = inStream.read();// to get rid of the \n
-
-				int chunkSize = Integer.parseInt(chunkSizeHexa, 16);
-
-				if (chunkSize == 0)
-					break;
-
-				for (int i = 0; i < chunkSize; i++) {
-					baos.write(inStream.read());
-				}
-
-				if (inStream.read() != '\r')
-					throw new RuntimeException("no \r was found after the chunk.");
-
-				if (inStream.read() != '\n')
-					throw new RuntimeException("no \r\n was found after the chunk.");
+		ByteArrayOutputStream body = new ByteArrayOutputStream();
+		while (true) {
+			if (Thread.currentThread().isInterrupted()) {
+				throw new InterruptedIOException("Interrupted while reading the OLAP server's answer.");
 			}
-			baos.flush();
-
-		} catch (IOException e) {
-			throw e;
-		} finally {
-			baos.close();
+			String size = readLine(inStream);
+			int extension = size.indexOf(';');
+			int chunkSize = Integer.parseInt((extension < 0 ? size : size.substring(0, extension)).trim(), 16);
+			if (chunkSize == 0) {
+				while (!readLine(inStream).isEmpty()) {
+					// trailer headers up to the empty line that ends the answer
+				}
+				break;
+			}
+			byte[] chunk = inStream.readNBytes(chunkSize);
+			if (chunk.length < chunkSize || !readLine(inStream).isEmpty()) {
+				throw new EOFException("The OLAP server's answer is incomplete.");
+			}
+			body.write(chunk);
 		}
-
-		String response = readGzipContent(new GZIPInputStream(new ByteArrayInputStream(baos.toByteArray())));
-		// log.debug(response);
-		return new ByteArrayInputStream(response.getBytes());
+		return new GZIPInputStream(new ByteArrayInputStream(body.toByteArray()));
 	}
 
-	private String readGzipContent(GZIPInputStream in) throws IOException {
-		StringBuilder sb = new StringBuilder();
+	/** A line without its CR LF. */
+	private static String readLine(InputStream in) throws IOException {
+		StringBuilder line = new StringBuilder();
 		int ch;
-		try {
-			while ((ch = in.read()) >= 0 && !Thread.currentThread().isInterrupted()) {
-				sb.append((char) ch);
-				// log.debug(sb.toString());
+		while ((ch = in.read()) != '\n') {
+			if (ch < 0) {
+				throw new EOFException("The OLAP server's answer is incomplete.");
 			}
-
-			return sb.toString();
-
-		} finally {
-			in.close();
+			if (ch != '\r') {
+				line.append((char) ch);
+			}
 		}
+		return line.toString();
 	}
 
 }

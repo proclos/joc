@@ -57,6 +57,7 @@ package com.proclos.joc.palo.http;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.io.UnsupportedEncodingException;
 import java.util.ArrayList;
 import java.util.regex.Pattern;
@@ -107,7 +108,10 @@ public class HttpParser {
 	private final byte[] readBytes(InputStream in) throws IOException {
 		ByteArrayOutputStream buf = new ByteArrayOutputStream();
 		int ch;
-		while ((ch = in.read()) >= 0 && !Thread.currentThread().isInterrupted()) {
+		while ((ch = in.read()) >= 0) {
+			if (Thread.currentThread().isInterrupted()) { // what came so far is not the answer
+				throw new InterruptedIOException("Interrupted while reading the OLAP server's answer.");
+			}
 			buf.write(ch);
 			if (ch == '\n') { // be tolerant (RFC-2616 Section 19.3)
 				break;
@@ -125,7 +129,10 @@ public class HttpParser {
 		int lastCh = -1;
 		boolean inQuote = false;
 
-		while ((ch = in.read()) >= 0 && !Thread.currentThread().isInterrupted()) {
+		while ((ch = in.read()) >= 0) {
+			if (Thread.currentThread().isInterrupted()) { // what came so far is not the answer
+				throw new InterruptedIOException("Interrupted while reading the OLAP server's answer.");
+			}
 			buf.write(ch);
 			if (ch == '"') {
 				inQuote = !inQuote;

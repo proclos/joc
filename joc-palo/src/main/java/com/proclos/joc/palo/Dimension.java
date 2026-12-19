@@ -874,9 +874,12 @@ public class Dimension extends TreeDimension {
 					log.debug("Finished loading dimension: " + getName());
 
 				} catch (ExecutionException ee) {
-					log.error("Failed to load Dimension: " + getName(), ee);
+					tree.clear(); // a part of the elements must not pass for the dimension
+					throw new OlapException("Dimension " + getName() + " not loaded: " + (ee.getCause() != null ? ee.getCause().getMessage() : ee.getMessage()));
 				} catch (InterruptedException ie) {
 					Thread.currentThread().interrupt();
+					tree.clear();
+					throw new OlapException("Dimension " + getName() + " not loaded: interrupted.");
 				}
 			}
 			return this;

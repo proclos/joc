@@ -119,8 +119,12 @@ public final class HttpHandlerInfo extends ConnectionConfiguration {
 		this.resendRequestIfError = resendRequestIfError;
 	}
 
-	public synchronized Socket retrieveSocket() throws JocException {
-		Socket socket = queue.poll();
+	/**
+	 * A socket to the server: one from the pool if {@code reuse} allows it, else a new one. A pooled socket may have been
+	 * closed by the server meanwhile, so a request that must not be sent twice asks for a new one.
+	 */
+	public synchronized Socket retrieveSocket(boolean reuse) throws JocException {
+		Socket socket = reuse ? queue.poll() : null;
 		if (socket == null) {
 			try {
 				socket = createSocket();
@@ -138,13 +142,15 @@ public final class HttpHandlerInfo extends ConnectionConfiguration {
 			}
 		} catch (Exception e) {
 			log.debug("Socket not closed: " + e);
-			e.printStackTrace();
-		} finally {
 		}
 	}
 
-	public synchronized void returnSocket(Socket socket) {
-		if (isReuseSockets()) {
+	/**
+	 * Gives a socket back after a request. Only one whose answer was read to its end ({@code complete}) may serve another
+	 * request: on any other the rest of the answer, or nothing at all, would be taken for the next request's answer.
+	 */
+	public synchronized void returnSocket(Socket socket, boolean complete) {
+		if (complete && isReuseSockets()) {
 			queue.add(socket);
 		} else {
 			closeSocket(socket);

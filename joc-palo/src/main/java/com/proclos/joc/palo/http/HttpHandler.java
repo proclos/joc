@@ -43,6 +43,9 @@ import java.io.StringWriter;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.nio.charset.StandardCharsets;
+import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -145,6 +148,10 @@ public class HttpHandler {
 	 * @throws IOException exception while reading/writing to tcp sockets
 	 */
 	protected final String[][] httpsend(StringBuilder requestbuffer, boolean withSession, boolean onlyToken) throws IOException {
+		return httpsend(requestbuffer, withSession, onlyToken, isRepeatable(requestbuffer));
+	}
+
+	private String[][] httpsend(StringBuilder requestbuffer, boolean withSession, boolean onlyToken, boolean reuseSocket) throws IOException {
 
 		if (withSession) {
 			if ((requestbuffer.charAt(requestbuffer.length() - 1)) != '?')
@@ -154,14 +161,14 @@ public class HttpHandler {
 		}
 
 		String request = "GET ".concat(requestbuffer.toString()).concat(" HTTP/1.1\r\n");
-		log.debug("Request:" + requestbuffer.substring(0, Math.min(requestbuffer.length(), 1000)).toString());
+		log.debug("Request:" + forLog(requestbuffer));
 
 		Span span = TRACER.spanBuilder("olap.request").setSpanKind(SpanKind.CLIENT).setAttribute("olap.operation", extractOperation(requestbuffer))
 				.setAttribute("net.peer.name", String.valueOf(info.getHost())).setAttribute("net.peer.port", info.getPort()).startSpan();
 		try (Scope scope = span.makeCurrent()) {
 
 			InputStream in = null;
-			BufferedOutputStream out = null;
+			boolean complete = false;
 
 			Socket srvConnection = null;
 			// for communication:
@@ -169,7 +176,7 @@ public class HttpHandler {
 			BufferedInputStream fromServer;
 
 			try {
-				srvConnection = info.retrieveSocket();
+				srvConnection = info.retrieveSocket(reuseSocket);
 
 				int outSize = Math.min(srvConnection.getSendBufferSize(), 2048);
 				int inSize = Math.min(srvConnection.getReceiveBufferSize(), 2048);
@@ -177,7 +184,8 @@ public class HttpHandler {
 				fromServer = new BufferedInputStream(srvConnection.getInputStream(), inSize);
 
 			} catch (Exception e) {
-				throw new RuntimeException("Could not connect to OLAP server at host '" + info.getHost() + "' on port '" + info.getPort() + "': " + e.getMessage());
+				info.returnSocket(srvConnection, false);
+				throw new NotConnectedException("Could not connect to OLAP server at host '" + info.getHost() + "' on port '" + info.getPort() + "': " + e.getMessage());
 			}
 
 			try {
@@ -187,7 +195,6 @@ public class HttpHandler {
 					toServer.write("Accept-Encoding: gzip\r\n".getBytes("UTF-8"));
 				toServer.write(CRLF);
 				toServer.flush();
-				out = new BufferedOutputStream(toServer);
 
 				// get response:
 				HeaderParser headerHandler = new HeaderParser();
@@ -207,15 +214,19 @@ public class HttpHandler {
 				}
 				CsvRecordHandler handler = CsvRecordHandler.builder().maxFields(16_384).maxFieldSize(16_777_216).build();
 				CsvReaderBuilder builder = CsvReader.builder().fieldSeparator(';').allowExtraFields(true).allowMissingFields(true);
-				respLines = builder.build(handler, new InputStreamReader(in)).stream().map(l -> l.getFields().toArray(new String[0])).collect(Collectors.toList());
+				respLines = builder.build(handler, new InputStreamReader(in, StandardCharsets.UTF_8)).stream().map(l -> l.getFields().toArray(new String[0])).collect(Collectors.toList());
+
+				complete = !Thread.currentThread().isInterrupted();
 
 				if (headerHandler.getErrorCode() != 200) {
 					String[][] result = respLines.toArray(new String[respLines.size()][]);
-					if (result.length > 0 && result[0].length > 0) {
-						log.debug("Palo error occured while sending request: " + requestbuffer.toString());
-						result[0][0] = "PALOERROR" + result[0][0];
-						span.setAttribute("olap.error", result[0][0]);
+					if (result.length == 0 || result[0].length < 3) { // no Palo error line (code;message;description): the status alone
+						result = new String[][] { { String.valueOf(headerHandler.getErrorCode()), String.valueOf(headerHandler.getErrorMessage()),
+								"The OLAP server answered with HTTP status " + headerHandler.getErrorCode() } };
 					}
+					log.debug("Palo error occured while sending request: " + forLog(requestbuffer));
+					result[0][0] = "PALOERROR" + result[0][0];
+					span.setAttribute("olap.error", result[0][0]);
 					return result;
 				}
 
@@ -231,12 +242,7 @@ public class HttpHandler {
 
 				return respLines.toArray(new String[0][]);
 			} finally {
-				{
-					if (out != null) {
-						out.flush();
-					}
-					info.returnSocket(srvConnection);
-				}
+				info.returnSocket(srvConnection, complete);
 			}
 		} catch (Exception e) {
 			span.recordException(e);
@@ -252,6 +258,36 @@ public class HttpHandler {
 		return end >= 0 ? requestbuffer.substring(0, end) : requestbuffer.substring(0, Math.min(requestbuffer.length(), 64));
 	}
 
+	/** The connection to the server was not opened: nothing was sent. */
+	private static final class NotConnectedException extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+		NotConnectedException(String message) {
+			super(message);
+		}
+	}
+
+	/** Requests that change nothing (or, as login, logout and save, nothing a second time): these may be sent again after a failure. */
+	private static final Set<String> REPEATABLE = Set.of("/cell/export", "/cell/value", "/cube/cells", "/cube/info", "/cube/rules", "/cube/save",
+			"/database/cubes", "/database/dimensions", "/database/info", "/database/save", "/dimension/elements", "/dimension/info", "/element/info",
+			"/rule/parse", "/server/databases", "/server/info", "/server/login", "/server/logout", "/server/save", "/server/user_info");
+
+	/**
+	 * Whether the request may be sent again when its answer didn't arrive. Any other may have been carried out already: sent
+	 * twice, an adding {@code /cell/replace_bulk} doubles its values.
+	 */
+	static boolean isRepeatable(StringBuilder request) {
+		return REPEATABLE.contains(extractOperation(request));
+	}
+
+	private static final Pattern SECRETS = Pattern.compile("([?&](?:password|sid)=)[^&]*");
+
+	/** The start of a request for the log, without password and session id. */
+	static String forLog(StringBuilder request) {
+		return SECRETS.matcher(request.substring(0, Math.min(request.length(), 1000))).replaceAll("$1***");
+	}
+
 	public final String[][] send(StringBuilder request, boolean withSession, boolean onlyToken) throws OlapException {
 		String[][] result = null;
 		StringBuilder requestBackup = new StringBuilder(request.toString());
@@ -260,9 +296,11 @@ public class HttpHandler {
 			result = httpsend(request, withSession, onlyToken);
 		} catch (Exception e) {
 			try {
-				log.debug(e.getMessage() + ".Try to resend the request.");
-				if (this.info.isResendRequestIfError())
-					result = httpsend(request, false, onlyToken);
+				if (!this.info.isResendRequestIfError() || !(e instanceof NotConnectedException || isRepeatable(request))) {
+					throw e;
+				}
+				log.debug(e.getMessage() + ". Sending the request again.");
+				result = httpsend(request, false, onlyToken, false);
 			} catch (JocException e1) {
 				throw e1;
 			} catch (OlapException e1) {
