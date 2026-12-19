@@ -30,7 +30,7 @@ import com.proclos.joc.JocUrl;
  *
  * <p>Like a JDBC driver, {@link #connect} hands out a new connection, unopened; whoever got it closes it. Own property:
  * {@value #BATCH} (cells or elements per write request, default 100,000). {@code timeout} (milliseconds) limits each
- * request; a streamed export is limited only until its first bytes. {@code ssl} ({@code trust}: an https server's
+ * request until its answer begins, a streamed export too; without one only connecting is limited (10 s). {@code ssl} ({@code trust}: an https server's
  * certificate is accepted without checks, see {@link JocTls}).
  */
 public final class FluxHttpDriver implements JocDriver {

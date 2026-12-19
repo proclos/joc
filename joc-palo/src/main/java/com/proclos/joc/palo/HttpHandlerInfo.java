@@ -23,6 +23,7 @@ import org.apache.logging.log4j.Logger;
 import org.apache.logging.log4j.LogManager;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.UnknownHostException;
 import java.util.HashMap;
@@ -59,6 +60,9 @@ public final class HttpHandlerInfo extends ConnectionConfiguration {
 	private String sessionId;
 	private Map<String, String> sessionInfos = new HashMap<String, String>();
 	private IConnectionInfo serverInfo;
+
+	/** The longest to wait for a server to accept a connection, in milliseconds; a shorter timeout of the connection counts. */
+	private static final int CONNECT_TIMEOUT = 10_000;
 
 	private static boolean reuseSockets = true;
 
@@ -123,8 +127,11 @@ public final class HttpHandlerInfo extends ConnectionConfiguration {
 	 * A socket to the server: one from the pool if {@code reuse} allows it, else a new one. A pooled socket may have been
 	 * closed by the server meanwhile, so a request that must not be sent twice asks for a new one.
 	 */
-	public synchronized Socket retrieveSocket(boolean reuse) throws JocException {
-		Socket socket = reuse ? queue.poll() : null;
+	public Socket retrieveSocket(boolean reuse) throws JocException {
+		Socket socket;
+		synchronized (this) {
+			socket = reuse ? queue.poll() : null;
+		}
 		if (socket == null) {
 			try {
 				socket = createSocket();
@@ -159,14 +166,22 @@ public final class HttpHandlerInfo extends ConnectionConfiguration {
 
 	private Socket createSocket() throws NumberFormatException, UnknownHostException, IOException {
 
-		Socket srvConnection = new Socket(getHost(), Integer.parseInt(getPort()));
+		Socket srvConnection = new Socket();
+		try {
+			srvConnection.connect(new InetSocketAddress(getHost(), Integer.parseInt(getPort())),
+					getTimeout() > 0 ? Math.min(getTimeout(), CONNECT_TIMEOUT) : CONNECT_TIMEOUT);
+		} catch (IOException e) {
+			closeSocket(srvConnection);
+			throw e;
+		}
 		srvConnection.setSoTimeout(getTimeout());
 		srvConnection.setReuseAddress(true);
 		srvConnection.setSoLinger(true, 0);
 		return srvConnection;
 	}
 
-	public void close() {
+	/** Closes the pooled sockets; a later request opens a new one. */
+	public synchronized void close() {
 		for (Socket socket : queue) {
 			closeSocket(socket);
 		}

@@ -19,6 +19,7 @@
 
 package com.proclos.joc.palo.http;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -119,6 +120,14 @@ public class CubeHandler {
 		return null;
 	}
 
+	/**
+	 * Whether an export's last line ({@code progress;maximum}, in cells of the area) says that nothing follows. Compared as
+	 * whole numbers: as a floating-point quotient, a few thousand cells left of a large area already count as none.
+	 */
+	public static boolean isExportComplete(String[] line) {
+		return new BigDecimal(line[0].trim()).compareTo(new BigDecimal(line[1].trim())) >= 0;
+	}
+
 	private HashMap<List<Integer>, Cell> extractCellsMapFromPath(StringBuilder request, String path, IDimension[] cubeDims)
 			throws OlapException, JocException {
 		if (path == null) {
@@ -143,7 +152,7 @@ public class CubeHandler {
 				Cell cell = new Cell(pathIds, response[i][2], (response[i][0].equals("1") ? CellType.CELL_NUMERIC : CellType.CELL_STRING), cubeDims, null);
 				cellsMap.put(pathIds, cell);
 			} else {
-				if (Float.parseFloat(response[i][0]) / Float.parseFloat(response[i][1]) >= 1.0) {
+				if (isExportComplete(response[i])) {
 					return cellsMap;
 				} else {
 					cellsMap.putAll(extractCellsMapFromPath(request, response[i - 1][3], cubeDims));
@@ -301,7 +310,7 @@ public class CubeHandler {
 		StringBuilder ADD_CUBE_RULE_REQUEST_BUFFER = new StringBuilder(ADD_CUBE_RULE_REQUEST);
 		StringBuilder currentRequest = ADD_CUBE_RULE_REQUEST_BUFFER.append("cube=").append(cube.getId()).append("&database=").append(database.getId())
 				.append("&definition=").append(Helpers.urlEncode(definition)).append("&activate=").append((activate == true ? "1" : "0"))
-				.append("&externalIdentifier=").append(externalIdentifier).append("&comment=").append(Helpers.urlEncode(comment));
+				.append("&externalIdentifier=").append(Helpers.urlEncode(String.valueOf(externalIdentifier))).append("&comment=").append(Helpers.urlEncode(comment));
 		handler.send(currentRequest, true, false);
 	}
 
@@ -311,7 +320,7 @@ public class CubeHandler {
 		StringBuilder MODIFY_CUBE_RULE_REQUEST_BUFFER = new StringBuilder(MODIFY_CUBE_RULE_REQUEST);
 		StringBuilder currentRequest = MODIFY_CUBE_RULE_REQUEST_BUFFER.append("rule=").append(id).append("&cube=").append(cube.getId()).append("&database=")
 				.append(database.getId()).append("&definition=").append(Helpers.urlEncode(definition)).append("&activate=")
-				.append((activate == true ? "1" : "0")).append("&externalIdentifier=").append(externalIdentifier).append("&comment=")
+				.append((activate == true ? "1" : "0")).append("&externalIdentifier=").append(Helpers.urlEncode(String.valueOf(externalIdentifier))).append("&comment=")
 				.append(Helpers.urlEncode(comment));
 		handler.send(currentRequest, true, false);
 

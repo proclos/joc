@@ -76,6 +76,8 @@ public final class JocDriverManager {
 	private static final List<JocDriver> registered = new CopyOnWriteArrayList<>();
 	private static volatile List<JocDriver> discovered;
 	private static volatile List<String> rejected = List.of();
+	/** The driver folder's drivers by class name, loaded once: each load makes new class loaders and drivers that know no open connection. */
+	private static Map<String, JocDriver> folderDrivers;
 
 	private JocDriverManager() {
 	}
@@ -164,7 +166,8 @@ public final class JocDriverManager {
 	}
 
 	/** Forgets the discovered drivers, so the next use looks again. For tests. */
-	public static void rediscover() {
+	public static synchronized void rediscover() {
+		folderDrivers = null;
 		discovered = null;
 	}
 
@@ -207,9 +210,15 @@ public final class JocDriverManager {
 		failed |= !load(ServiceLoader.load(JocDriver.class, JocDriverManager.class.getClassLoader()), found);
 		// after the class path, so a driver class on both is taken from the class path (putIfAbsent); a jar of the folder
 		// that can't be loaded is a lasting state, not a reason to look again at every use
-		List<String> folderRejected = new ArrayList<>();
-		loadFolder(found, folderRejected);
-		rejected = List.copyOf(folderRejected);
+		if (folderDrivers == null) {
+			List<String> folderRejected = new ArrayList<>();
+			Map<String, JocDriver> withFolder = new LinkedHashMap<>(found);
+			loadFolder(withFolder, folderRejected);
+			rejected = List.copyOf(folderRejected);
+			withFolder.keySet().removeAll(found.keySet());
+			folderDrivers = withFolder;
+		}
+		folderDrivers.forEach(found::putIfAbsent);
 		boolean complete = !failed && !found.isEmpty();
 		log.log(complete ? Level.INFO : Level.WARNING, "OLAP drivers found: " + found.values().stream().map(JocDriver::name).toList()
 				+ (complete ? "" : " (incomplete, looked up again at the next use; thread " + Thread.currentThread().getName() + ")"));

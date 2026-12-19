@@ -34,7 +34,7 @@ public final class JocConnectionProperties {
 	public static final String USER = "user";
 	/** The password, for drivers that authenticate. Never shown by {@link #toString()}. */
 	public static final String PASSWORD = "password";
-	/** Timeout in seconds, for drivers that talk to a server. */
+	/** Timeout in milliseconds, for drivers that talk to a server. */
 	public static final String TIMEOUT = "timeout";
 	/** {@code true} to prefer an encrypted connection, for drivers that talk to a server. */
 	public static final String SSL_PREFERRED = "sslPreferred";

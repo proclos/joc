@@ -12,7 +12,9 @@ package com.proclos.joc.xmla;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.NoSuchElementException;
+import java.util.Set;
 
 import com.proclos.joc.core.Cell;
 import com.proclos.joc.ICell;
@@ -21,6 +23,7 @@ import com.proclos.joc.ICellExportContext;
 import com.proclos.joc.ICellsExporter;
 import com.proclos.joc.IDimension;
 import com.proclos.joc.IElement;
+import com.proclos.joc.JocException;
 import com.proclos.joc.core.PathKey;
 import com.proclos.joc.core.TreeElement;
 import com.proclos.joc.xmla.client.CellSetHandler;
@@ -29,7 +32,8 @@ import com.proclos.joc.xmla.client.XmlaException;
 
 /**
  * A cell read of an XMLA cube: the area's sets cross-joined on one axis, so a cell's ordinal is its tuple's position.
- * An area entry that is null means all elements of the dimension (only the base elements with {@code onlyBases}).
+ * An area entry that is null means all elements of the dimension. With {@code onlyBases} only base elements are read; a
+ * consolidated element of the area then stands for its base elements.
  *
  * <p><b>Slices</b>: when the area holds more than the connection's {@code max-cells} cells, the largest dimension's set
  * is split (repeatedly, also other dimensions') until a slice is small enough; the slices are queried one after the
@@ -73,12 +77,23 @@ final class XmlaCellsExporter implements ICellsExporter {
 				}
 				complete[i] = !context.isOnlyBases();
 			} else {
+				Set<TreeElement> bases = new LinkedHashSet<>();
 				for (IElement r : requested) {
-					TreeElement e = r == null ? null : d.getElementByName(r.getName());
-					if (e != null && (!context.isOnlyBases() || e.getChildCount() == 0)) {
+					TreeElement e = r == null ? null : d.member(r.getName());
+					if (e == null) {
+						throw new JocException("Element " + (r == null ? null : r.getName()) + " not found in dimension " + d.getName() + ".");
+					}
+					if (!context.isOnlyBases()) {
 						set.add(e);
+					} else { // a consolidated element stands for its base elements, each once
+						for (TreeElement b : d.getDescendants(e, true)) {
+							if (b.getChildCount() == 0) {
+								bases.add(b);
+							}
+						}
 					}
 				}
+				set.addAll(bases);
 			}
 			if (set.isEmpty()) {
 				finished = true;
@@ -101,10 +116,11 @@ final class XmlaCellsExporter implements ICellsExporter {
 		}
 	}
 
+	/** The number of cells, at most {@link Long#MAX_VALUE}. */
 	private static long product(int[] sizes) {
 		long p = 1;
 		for (int s : sizes) {
-			p = Math.multiplyExact(p, (long) s);
+			p = p > Long.MAX_VALUE / s ? Long.MAX_VALUE : p * s;
 		}
 		return p;
 	}
@@ -207,6 +223,9 @@ final class XmlaCellsExporter implements ICellsExporter {
 	}
 
 	private void runSlice() {
+		if (context.getReadControl() != null) {
+			context.getReadControl().check();
+		}
 		List<TreeElement[]> axis = new ArrayList<>();
 		List<Object[]> cells = new ArrayList<>();
 		queries++;
@@ -219,7 +238,7 @@ final class XmlaCellsExporter implements ICellsExporter {
 					}
 					TreeElement[] tuple = new TreeElement[dimensions.length];
 					for (int i = 0; i < members.size() && i < dimensions.length; i++) {
-						tuple[i] = dimensions[i].getElementByName(members.get(i).uniqueName());
+						tuple[i] = dimensions[i].member(members.get(i).uniqueName());
 					}
 					axis.add(tuple);
 				}

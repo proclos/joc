@@ -17,6 +17,7 @@ import com.proclos.joc.ICube.CubeType;
 import com.proclos.joc.IDatabase.DatabaseType;
 import com.proclos.joc.IDimension.DimensionType;
 import com.proclos.joc.IElement;
+import com.proclos.joc.core.CellNumbers;
 import com.proclos.joc.IElement.ElementType;
 import com.proclos.joc.JocException;
 
@@ -140,9 +141,10 @@ final class Wire {
 			g.writeNumber(n.doubleValue());
 		} else {
 			String s = String.valueOf(value);
-			try {
-				g.writeNumber(Double.parseDouble(s));
-			} catch (NumberFormatException e) {
+			Double number = CellNumbers.parse(s);
+			if (number != null) {
+				g.writeNumber(number);
+			} else {
 				g.writeString(s);
 			}
 		}

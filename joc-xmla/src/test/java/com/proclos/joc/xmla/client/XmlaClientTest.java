@@ -233,4 +233,20 @@ class XmlaClientTest {
 		assertEquals("n/a", XmlaClient.typed("xsd:double", "n/a"));
 		assertEquals("&lt;a&gt; &amp; &quot;b&quot; &apos;c&apos;", XmlaClient.escape("<a> & \"b\" 'c'"));
 	}
+
+	/** The login would go along to the other address. */
+	@Test
+	void aRedirectIsAnErrorThatNamesTheAddress() throws IOException {
+		XmlaClient client = serve(200, "text/xml", "discover-rows.xml");
+		server.createContext("/old", x -> {
+			x.getResponseHeaders().set("Location", "/xmla");
+			x.sendResponseHeaders(307, -1);
+			x.close();
+		});
+		XmlaClient old = XmlaClient.builder(client.getEndpoint().resolve("/old")).basicAuth("ann", "s3cret").build();
+		XmlaException e = assertThrows(XmlaException.class, old::catalogs);
+		assertEquals(307, e.getHttpStatus());
+		assertTrue(e.getMessage().contains("/xmla"), e.getMessage());
+		assertNull(lastRequest.get());
+	}
 }

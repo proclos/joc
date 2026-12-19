@@ -37,7 +37,7 @@ import com.proclos.joc.core.ConnectionConfiguration;
  * {@code META-INF/services/com.proclos.joc.JocDriver}.
  *
  * <p><b>Properties</b>: the standard ones ({@code user}, {@code password}, {@code timeout} in milliseconds,
- * {@code sslPreferred}, {@code client}, {@code clientDescription}), {@link Connection#PRELOAD} and
+ * {@code client}, {@code clientDescription}; {@code sslPreferred=true} is refused, the driver has no TLS), {@link Connection#PRELOAD} and
  * {@link Connection#PRELOAD_DELAY}, and two settings of the HTTP client that apply to the whole process (they always
  * did): {@value #ACCEPT_GZIP} and {@value #REUSE_SOCKETS}, applied on every {@link #connect} that sets them.
  *
@@ -89,6 +89,11 @@ public final class PaloDriver implements JocDriver {
 		int colon = hostPort.lastIndexOf(':');
 		String host = colon < 0 ? hostPort : hostPort.substring(0, colon);
 		String port = colon < 0 ? "7777" : hostPort.substring(colon + 1);
+		if (Boolean.parseBoolean(p.get(JocConnectionProperties.SSL_PREFERRED, "false").trim())) {
+			// refused, not ignored: whoever sets it would believe the password and the data travel encrypted
+			throw new JocException("The Palo driver has no encrypted connection: " + JocConnectionProperties.SSL_PREFERRED
+					+ "=true is not supported. Leave it out, and protect the way to the server (a VPN or an SSH tunnel).");
+		}
 		applyProcessSettings(p);
 		String user = p.get(JocConnectionProperties.USER);
 		ConnectionConfiguration config = new ConnectionConfiguration();
@@ -98,7 +103,6 @@ public final class PaloDriver implements JocDriver {
 		config.setUsername(user);
 		config.setPassword(p.get(JocConnectionProperties.PASSWORD));
 		config.setTimeout(Integer.parseInt(p.get(JocConnectionProperties.TIMEOUT, "0").trim()));
-		config.setSslPreferred(Boolean.parseBoolean(p.get(JocConnectionProperties.SSL_PREFERRED, "false").trim()));
 		String client = p.get(JocConnectionProperties.CLIENT);
 		if (client != null) {
 			config.setClientInfo(new ClientInfo(client, p.get(JocConnectionProperties.CLIENT_DESCRIPTION, "")));

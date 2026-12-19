@@ -44,7 +44,7 @@ import com.proclos.joc.core.PathKey;
  * its largest dimensions, one after the other; only one slice's answer is in memory.</li>
  * </ul>
  *
- * A {@link ReadControl} is checked every few thousand cells; when it stops the read, the connection to the server is
+ * A {@link ReadControl} is checked every few thousand cells and before every slice; when it stops the read, the connection to the server is
  * closed.
  */
 final class FluxHttpCellsExporter implements ICellsExporter {
@@ -102,7 +102,7 @@ final class FluxHttpCellsExporter implements ICellsExporter {
 			ids[d] = Arrays.stream(elements).mapToInt(e -> e.getId().intValue()).toArray();
 		}
 		check(context.getReadControl());
-		return new FluxHttpCellsExporter(dims, new SliceSource(((FluxHttpDatabase) cube.getDatabase()).client(), cube.path(), ids, dims), context);
+		return new FluxHttpCellsExporter(dims, new SliceSource(((FluxHttpDatabase) cube.getDatabase()).client(), cube.path(), ids, dims, context.getReadControl()), context);
 	}
 
 	private static void check(ReadControl control) {
@@ -385,7 +385,10 @@ final class FluxHttpCellsExporter implements ICellsExporter {
 		private boolean slicesDone;
 		private final Deque<ICell> pending = new ArrayDeque<>();
 
-		SliceSource(FluxHttpClient client, String cubePath, int[][] ids, IDimension[] dims) {
+		private final ReadControl control;
+
+		SliceSource(FluxHttpClient client, String cubePath, int[][] ids, IDimension[] dims, ReadControl control) {
+			this.control = control;
 			this.client = client;
 			this.path = cubePath + "/cells/query";
 			this.dims = dims;
@@ -399,7 +402,7 @@ final class FluxHttpCellsExporter implements ICellsExporter {
 				long largestSize = 0;
 				for (int d = 0; d < n; d++) {
 					long size = (ids[d].length + parts[d] - 1) / parts[d];
-					product = product * Math.max(size, 1);
+					product = product > MAX_QUERY ? product : product * Math.max(size, 1); // beyond the limit its size no longer matters, and could overflow
 					if (size > largestSize && parts[d] < ids[d].length) {
 						largestSize = size;
 						largest = d;
@@ -428,6 +431,7 @@ final class FluxHttpCellsExporter implements ICellsExporter {
 		@Override
 		public ICell next() throws IOException {
 			while (pending.isEmpty() && !slicesDone) {
+				check(control); // here too: over a sparse area many slices in a row may have no cell
 				query();
 				step();
 			}

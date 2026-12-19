@@ -21,6 +21,7 @@ package com.proclos.joc.palo;
 
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -130,6 +131,7 @@ public class Connection implements IConnection {
 		try {
 			lock.writeLock().lock();
 			connectionHandler.close(stop);
+			connectionConfiguration.close();
 			this.isConnected = false;
 			if (databases != null) {
 				for (IDatabase d : databases.values()) {
@@ -283,8 +285,13 @@ public class Connection implements IConnection {
 	}
 
 	public void reload() {
-		databases.clear();
-		databases.putAll(connectionHandler.getDatabases());
+		try {
+			lock.writeLock().lock();
+			Map<String, IDatabase> current = new HashMap<>(connectionHandler.getDatabases());
+			databases = current; // only once they are read: a failed reload keeps the databases
+		} finally {
+			lock.writeLock().unlock();
+		}
 	}
 
 	public void preloadDatabases(String[] dbNames) throws OlapException, JocException {
@@ -343,13 +350,18 @@ public class Connection implements IConnection {
 	}
 
 	public void checkCleanup(long dbExpiry, long dimExpiry) {
-		if (databases != null) {
-			for (IDatabase db : databases.values()) {
-				for (IDimension dim : db.getDimensions()) {
-					dim.checkUnload(dimExpiry);
-				}
-				db.checkUnload(dbExpiry);
+		List<IDatabase> current;
+		try {
+			lock.readLock().lock();
+			current = databases == null ? List.of() : List.copyOf(databases.values());
+		} finally {
+			lock.readLock().unlock();
+		}
+		for (IDatabase db : current) {
+			for (IDimension dim : db.getDimensions()) {
+				dim.checkUnload(dimExpiry);
 			}
+			db.checkUnload(dbExpiry);
 		}
 	}
 

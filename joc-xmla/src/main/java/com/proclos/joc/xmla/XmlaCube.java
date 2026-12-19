@@ -142,7 +142,7 @@ public final class XmlaCube implements ICube {
 		String[] names = new String[path.length];
 		StringBuilder where = new StringBuilder();
 		for (int i = 0; i < path.length; i++) {
-			TreeElement e = dimensions[i].getElementByName(path[i].getName());
+			TreeElement e = dimensions[i].member(path[i].getName());
 			if (e == null) {
 				throw new JocException("Element " + path[i].getName() + " not found in dimension " + dimensions[i].getName() + ".");
 			}

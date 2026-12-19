@@ -18,11 +18,16 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 
 import javax.net.ssl.SSLContext;
@@ -94,6 +99,9 @@ final class FluxHttpClient {
 		void write(JsonGenerator g) throws IOException;
 	}
 
+	/** The longest to wait for the server to accept a connection; a shorter {@code timeout} counts. */
+	private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
+
 	private final URI base;
 	private final HttpClient http;
 	private final Duration timeout;
@@ -111,9 +119,7 @@ final class FluxHttpClient {
 		if (sslContext != null) {
 			b.sslContext(sslContext);
 		}
-		if (timeout != null) {
-			b.connectTimeout(timeout);
-		}
+		b.connectTimeout(timeout != null && timeout.compareTo(CONNECT_TIMEOUT) < 0 ? timeout : CONNECT_TIMEOUT);
 		this.http = b.build();
 	}
 
@@ -234,7 +240,7 @@ final class FluxHttpClient {
 		requests.incrementAndGet();
 		HttpResponse<InputStream> r;
 		try {
-			r = http.send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
+			r = limited || timeout == null ? http.send(b.build(), HttpResponse.BodyHandlers.ofInputStream()) : sendStreamed(b.build());
 		} catch (IOException e) {
 			throw new OlapException("The fluxolap server at " + base + " does not answer (" + method + " " + path + "): " + e.getMessage());
 		} catch (InterruptedException e) {
@@ -245,6 +251,22 @@ final class FluxHttpClient {
 			throw problem(r, method, path);
 		}
 		return r;
+	}
+
+	/** A request whose answer may take as long as it likes once it has begun: the timeout ends with the headers. */
+	private HttpResponse<InputStream> sendStreamed(HttpRequest request) throws IOException, InterruptedException {
+		CompletableFuture<HttpResponse<InputStream>> answer = http.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream());
+		try {
+			return answer.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+		} catch (TimeoutException e) {
+			answer.cancel(true);
+			throw new HttpTimeoutException("no answer within " + timeout.toMillis() + " ms");
+		} catch (InterruptedException e) {
+			answer.cancel(true);
+			throw e;
+		} catch (ExecutionException e) {
+			throw e.getCause() instanceof IOException io ? io : new IOException(e.getCause());
+		}
 	}
 
 	private static Problem problem(HttpResponse<InputStream> r, String method, String path) {

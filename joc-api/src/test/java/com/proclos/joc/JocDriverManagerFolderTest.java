@@ -104,6 +104,23 @@ class JocDriverManagerFolderTest {
 		assertEquals(List.of(), JocDriverManager.rejectedDrivers());
 	}
 
+	/** A driver listed on the class path that can't be loaded makes every use look again; the folder's drivers stay the same. */
+	@Test
+	void aBrokenDriverOnTheClassPathDoesNotReloadTheFolder() throws IOException {
+		jar("flux.jar", JocDriverManager.apiVersion());
+		Path broken = Files.createDirectories(work.resolve("broken/META-INF/services"));
+		Files.writeString(broken.resolve(JocDriver.class.getName()), "com.example.Missing\n");
+		Thread thread = Thread.currentThread();
+		ClassLoader before = thread.getContextClassLoader();
+		try (URLClassLoader context = new URLClassLoader(new java.net.URL[] { work.resolve("broken/").toUri().toURL() }, before)) {
+			thread.setContextClassLoader(context);
+			JocDriver first = use().orElseThrow();
+			assertTrue(first == JocDriverManager.findDriver("joc:folder-test:").orElseThrow(), "the same driver object");
+		} finally {
+			thread.setContextClassLoader(before);
+		}
+	}
+
 	@Test
 	void jarWithoutApiVersionIsRejectedWithTheReason() throws IOException {
 		jar("old.jar", null);

@@ -64,6 +64,8 @@ public final class XmlaDimension extends TreeDimension {
 	private final String cube;
 	private final List<XmlaDatabase.Property> properties;
 	private final boolean measures;
+	/** The elements by the members' exact names: the tree folds case and some letters, so two members may share a key there. */
+	private volatile Map<String, TreeElement> byUniqueName = Map.of();
 	private volatile boolean loaded;
 	private volatile long lastUse;
 
@@ -101,6 +103,13 @@ public final class XmlaDimension extends TreeDimension {
 		return super.tree();
 	}
 
+	/** The element of the member with exactly that unique name, else the one the tree finds by it; null if there is none. */
+	TreeElement member(String memberName) {
+		ElementTree t = tree();
+		TreeElement exact = byUniqueName.get(memberName);
+		return exact != null ? exact : t.get(memberName);
+	}
+
 	@Override
 	public XmlaDimension load() {
 		tree();
@@ -115,6 +124,7 @@ public final class XmlaDimension extends TreeDimension {
 	@Override
 	public synchronized void unload() {
 		getTree().clear();
+		byUniqueName = Map.of();
 		loaded = false;
 	}
 
@@ -169,17 +179,17 @@ public final class XmlaDimension extends TreeDimension {
 					n -> t.defineAttribute(n, NUMERIC_TYPES.contains(p.dataType()) ? ElementType.ELEMENT_NUMERIC : ElementType.ELEMENT_STRING));
 		}
 		TreeAttribute caption = attributes.containsKey(CAPTION) ? null : t.defineAttribute(CAPTION, ElementType.ELEMENT_STRING);
-		Map<String, TreeElement> byUniqueName = new HashMap<>(members.size() * 2);
+		Map<String, TreeElement> elements = new HashMap<>(members.size() * 2);
 		List<IConsolidation> links = new ArrayList<>();
 		Map<TreeElement, String> parents = new LinkedHashMap<>();
 		long id = 0;
 		for (Member m : members) {
-			if (m.uniqueName() == null || byUniqueName.containsKey(m.uniqueName())) {
+			if (m.uniqueName() == null || elements.containsKey(m.uniqueName())) {
 				continue;
 			}
 			TreeElement element = t.put(m.uniqueName(), ElementType.ELEMENT_NUMERIC, id++);
 			element.setCaption(m.caption()); // shown in place of the unique name (IElement.getCaption)
-			byUniqueName.put(m.uniqueName(), element);
+			elements.put(m.uniqueName(), element);
 			Map<String, Object> values = new HashMap<>();
 			if (caption != null && m.caption() != null) {
 				values.put(caption.getKey(), m.caption());
@@ -197,14 +207,15 @@ public final class XmlaDimension extends TreeDimension {
 			}
 		}
 		for (Map.Entry<TreeElement, String> e : parents.entrySet()) {
-			TreeElement parent = byUniqueName.get(e.getValue());
+			TreeElement parent = elements.get(e.getValue());
 			if (parent != null) {
 				links.add(new TreeConsolidation(parent, e.getKey(), 1.0));
 			}
 		}
 		t.link(links);
+		byUniqueName = elements;
 		loaded = true;
-		log.info("XMLA dimension {} of {}: {} members, {} attributes in {} ms", getName(), database.getName(), byUniqueName.size(), attributes.size(),
+		log.info("XMLA dimension {} of {}: {} members, {} attributes in {} ms", getName(), database.getName(), elements.size(), attributes.size(),
 				System.currentTimeMillis() - start);
 	}
 

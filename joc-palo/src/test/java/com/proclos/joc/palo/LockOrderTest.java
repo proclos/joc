@@ -64,6 +64,11 @@ class LockOrderTest {
 				Thread.currentThread().interrupt();
 			}
 		}
+		return salesDatabase(path, p);
+	}
+
+	/** A database Sales with the dimension Region, the system dimension and their attributes. */
+	static String salesDatabase(String path, Map<String, String> p) {
 		return switch (path) {
 			case "/server/databases" -> "1;\"Sales\";4;2;1;0;1;\n";
 			case "/database/info" -> "1;\"Sales\";4;2;1;0;1;\n";

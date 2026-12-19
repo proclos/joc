@@ -103,7 +103,7 @@ public final class XmlaClient {
 	}
 
 	private static HttpClient client(Builder b) {
-		HttpClient.Builder http = HttpClient.newBuilder().connectTimeout(b.connectTimeout).followRedirects(HttpClient.Redirect.NORMAL).proxy(CURRENT_DEFAULT_PROXY);
+		HttpClient.Builder http = HttpClient.newBuilder().connectTimeout(b.connectTimeout).followRedirects(HttpClient.Redirect.NEVER).proxy(CURRENT_DEFAULT_PROXY);
 		if (b.sslContext != null) {
 			http.sslContext(b.sslContext);
 		}
@@ -303,6 +303,11 @@ public final class XmlaClient {
 		}
 		try (InputStream in = response.body()) {
 			String type = response.headers().firstValue("Content-Type").orElse("");
+			if (response.statusCode() >= 300 && response.statusCode() < 400) {
+				// not followed: the login would go along to wherever it leads
+				throw XmlaException.http(response.statusCode(),
+						"the server redirects to " + response.headers().firstValue("Location").orElse("another address") + "; use that address if it is right");
+			}
 			if (response.statusCode() >= 400 && !type.contains("xml")) {
 				throw XmlaException.http(response.statusCode(), new String(in.readNBytes(2000), StandardCharsets.UTF_8));
 			}

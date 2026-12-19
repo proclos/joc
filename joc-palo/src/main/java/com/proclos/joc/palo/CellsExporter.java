@@ -90,6 +90,7 @@ public class CellsExporter implements ICellsExporter {
 
 	public void reset() {
 		cells = null;
+		lastBulkRecieved = false;
 	}
 
 	public boolean hasNext() throws OlapException {
@@ -127,7 +128,7 @@ public class CellsExporter implements ICellsExporter {
 				cells.add((ICell) cell);
 
 			} else {
-				if (Float.parseFloat(response[i][0]) / Float.parseFloat(response[i][1]) >= 1.0) {
+				if (CubeHandler.isExportComplete(response[i])) {
 					lastBulkRecieved = true;
 				}
 			}
