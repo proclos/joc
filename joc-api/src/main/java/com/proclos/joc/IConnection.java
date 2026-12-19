@@ -163,6 +163,10 @@ public interface IConnection extends AutoCloseable {
 
 	public void renameDatabase(String oldName, String newName) throws OlapException, JocException;
 
+	/**
+	 * Restores a backup ({@link IDatabase#backup(String)}) as database {@code name}, replacing an existing one of that name. A
+	 * driver deletes the existing database only after the backup was read: a bad file leaves it as it is.
+	 */
 	public void restoreDatabase(String name, DatabaseType type, String filename);
 
 	/**

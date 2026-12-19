@@ -229,16 +229,40 @@ public class Connection implements IConnection {
 		}
 	}
 
+	/**
+	 * Restores a backup as database {@code name}, replacing an existing database of that name. The file is imported under a
+	 * temporary name first, so one that can't be read leaves the existing database untouched; only then is that one deleted and
+	 * the new one renamed. During the import the server holds both.
+	 */
 	@Override
 	public void restoreDatabase(String name, DatabaseType type, String filename) {
 		try {
 			lock.writeLock().lock();
-			IDatabase db = databases.get(getKey(name));
-			if (db != null) {
-				removeDatabase(db);
+			IDatabase existing = databases.get(getKey(name));
+			if (existing == null) {
+				databases.put(getKey(name), connectionHandler.restoreDatabase(name, type, filename));
+				return;
 			}
-			db = connectionHandler.restoreDatabase(name, type, filename);
-			databases.put(getKey(name), db);
+			String importName = name + "_restore" + System.currentTimeMillis();
+			IDatabase restored = connectionHandler.restoreDatabase(importName, type, filename);
+			databases.put(getKey(importName), restored);
+			try {
+				removeDatabase(existing);
+			} catch (RuntimeException e) { // the old one stays, so the import goes
+				try {
+					removeDatabase(restored);
+				} catch (RuntimeException cleanup) {
+					e.addSuppressed(cleanup);
+				}
+				throw e;
+			}
+			try {
+				restored.rename(name); // not renameDatabase, which would load it
+				databases.remove(getKey(importName));
+				databases.put(getKey(name), restored);
+			} catch (RuntimeException e) {
+				throw new JocException("The backup is restored, but under the name " + importName + ": it can't be renamed to " + name, e);
+			}
 		} finally {
 			lock.writeLock().unlock();
 		}

@@ -170,6 +170,8 @@ one:
 
 - `FLUXOLAP_SERVER`: the path of a `fluxolap-server` binary; `FluxHttpDriverTest` starts it on 127.0.0.1 with a data
   directory of its own. CI runs it with the binary of the published image `ghcr.io/vherolf/fluxolap:latest`.
+- `PALO_SERVER` (`host:port`, user admin/admin) and `PALO_SHARED` (`local path:path on the server`, a directory both
+  see): a Palo server, for `PaloServerTest`, which creates and deletes databases called `JocTest…` only.
 - `XMLA_TEST_URL`: the XMLA endpoint of Mondrian's FoodMart sample (eMondrian Community), for `XmlaServerTest`.
 
 ## Licence
