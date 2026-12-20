@@ -64,6 +64,13 @@ public final class JocTls {
 		}
 	}
 
+	/** The trust manager of {@link #trustAll()}, for clients that take trust managers instead of a context. */
+	public static X509ExtendedTrustManager trustAllManager() {
+		return TRUST_ALL;
+	}
+
+	private static final X509ExtendedTrustManager TRUST_ALL = new TrustAll();
+
 	/** A context that accepts any server certificate, for any name (shared; it keeps no state of a connection). */
 	public static SSLContext trustAll() {
 		SSLContext c = trustAll;
@@ -73,7 +80,7 @@ public final class JocTls {
 				if (c == null) {
 					try {
 						c = SSLContext.getInstance("TLS");
-						c.init(null, new TrustManager[] { new TrustAll() }, null);
+						c.init(null, new TrustManager[] { TRUST_ALL }, null);
 					} catch (GeneralSecurityException e) {
 						throw new JocException("No TLS context: " + e.getMessage(), e);
 					}
