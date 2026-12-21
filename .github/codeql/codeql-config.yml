@@ -1,0 +1,6 @@
+# CodeQL's configuration (.github/workflows/codeql.yml).
+name: joc
+queries:
+  - uses: security-extended
+paths-ignore:
+  - "**/target/**"

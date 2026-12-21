@@ -1,4 +1,5 @@
-# Build and test on every push and pull request.
+# Build and test on every push and pull request; coverage and known vulnerabilities of the dependencies, as reports.
+# Actions are pinned to commits (Dependabot updates them, .github/dependabot.yml).
 name: ci
 
 on:
@@ -13,21 +14,38 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "25"
           cache: maven
-      - name: Build and test
-        run: mvn -B -ntp verify
+      - name: Build and test, with coverage
+        run: mvn -B -ntp org.jacoco:jacoco-maven-plugin:0.8.16:prepare-agent verify
+      # Each module's classes against the tests of all modules (a module is also run by the tests of those that use it)
+      - name: Coverage per module
+        if: always()
+        run: |
+          mvn -B -ntp -q dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:0.8.16:jar:nodeps -DoutputDirectory=target/jacoco-cli
+          python3 .github/coverage.py target/jacoco-cli/org.jacoco.cli-0.8.16-nodeps.jar target/coverage >> "$GITHUB_STEP_SUMMARY"
+      - name: Coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: target/coverage/html/
+          if-no-files-found: ignore
 
   # The fluxolap server driver against a real server: the binary from the published fluxolap image.
   flux-http:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "25"
@@ -43,3 +61,39 @@ jobs:
           mvn -B -ntp -pl joc-flux-http -am verify -Dtest=FluxHttpDriverTest -Dsurefire.failIfNoSpecifiedTests=false
           # without a server the test skips itself and Surefire reports "Tests run: 0": here that is a failure
           ! grep -q "Tests run: 0," joc-flux-http/target/surefire-reports/com.proclos.joc.fluxhttp.FluxHttpDriverTest.txt
+
+  # The libraries JOC's modules depend on (runtime scope), as a CycloneDX SBOM for OSV-Scanner
+  sbom:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: SBOM
+        run: >-
+          mvn -B -ntp org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom -Dcyclonedx.skipNotDeployed=false
+          -DincludeTestScope=false -DoutputFormat=json -DoutputName=joc.cdx
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: target/joc.cdx.json
+
+  # Known vulnerabilities of those libraries: reported on the Security tab and in the job's log; they don't fail the build
+  osv-scanner:
+    needs: sbom
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@a2b667c3c1f146327c5e3ec33cc24173895ae77e # v2.8.0
+    with:
+      download-artifact: sbom
+      scan-args: |-
+        -L
+        ./joc.cdx.json
+      fail-on-vuln: false
