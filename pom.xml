@@ -26,7 +26,7 @@
 		<opentelemetry.version>1.69.1</opentelemetry.version>
 		<log4j.version>2.26.1</log4j.version>
 		<junit.version>5.14.5</junit.version>
-		<jackson.version>2.21.10</jackson.version>
+		<jackson.version>2.23.1</jackson.version>
 	</properties>
 	<dependencyManagement>
 		<dependencies>
