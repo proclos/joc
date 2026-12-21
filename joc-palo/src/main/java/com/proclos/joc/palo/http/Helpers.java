@@ -19,21 +19,18 @@
 
 package com.proclos.joc.palo.http;
 
-import java.io.UnsupportedEncodingException;
 import java.math.BigInteger;
 import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.regex.Pattern;
 
-import org.apache.logging.log4j.Logger;
-import org.apache.logging.log4j.LogManager;
 
 public final class Helpers {
 
 	private static Pattern quote = Pattern.compile("\"");
 
-	private static final Logger log = LogManager.getLogger(Helpers.class.getSimpleName());
 
 	public static String encrpytPassword(String password) {
 		String hashword = null;
@@ -68,15 +65,7 @@ public final class Helpers {
 	}
 
 	public static String urlEncode(String value) {
-
-		try {
-			value = URLEncoder.encode(value, "UTF-8");
-		} catch (UnsupportedEncodingException e) {
-			// TODO Auto-generated catch block
-			log.debug("Error while encoding the value " + value);
-		}
-
-		return value;
+		return URLEncoder.encode(value, StandardCharsets.UTF_8);
 	}
 
 	public static boolean isInteger(String number) {
