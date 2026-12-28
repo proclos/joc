@@ -225,10 +225,18 @@ public class ElementTree {
 		}
 	}
 
-	/** Renames an element; it is found by the new name from now on, and no longer by the old one. */
+	/**
+	 * Renames an element; it is found by the new name from now on, and no longer by the old one.
+	 *
+	 * @throws JocException if the name is empty or another element has it: that one could no longer be found
+	 */
 	public void rename(TreeElement element, String newName) throws JocException {
 		if (newName == null || newName.isEmpty()) {
 			throw new JocException("Empty element name is not allowed.");
+		}
+		TreeElement other = byKey.get(key(newName));
+		if (other != null && other != element) {
+			throw new JocException("Element " + element.getName() + " can't be renamed to " + newName + ": there is an element with this name.");
 		}
 		byKey.remove(element.getKey());
 		element.rename(newName, key(newName));
