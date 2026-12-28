@@ -145,6 +145,11 @@ final class FluxHttpClient {
 		return json(send("POST", path, bytes(body), "application/json", true));
 	}
 
+	/** {@code POST} without a body, an error answer thrown as {@link Problem} for the caller to act on its fields. */
+	JsonNode postOrProblem(String path) {
+		return json(sendOrProblem("POST", path, HttpRequest.BodyPublishers.noBody(), null, true));
+	}
+
 	JsonNode put(String path, Body body) {
 		return json(send("PUT", path, bytes(body), "application/json", true));
 	}

@@ -568,6 +568,14 @@ final class FluxHttpDimension extends TreeDimension implements AttributeSource {
 		return (FluxHttpCube) database.getCubeById(attributeCubeId);
 	}
 
+	/** The dimension's own data are not compacted, the cube with its attributes is. */
+	@Override
+	public void compact() {
+		if (attributeCubeId >= 0) {
+			attributeCube().compact();
+		}
+	}
+
 	@Override
 	public TreeAttribute addAttribute(String name, ElementType type) {
 		database.checkWritable();

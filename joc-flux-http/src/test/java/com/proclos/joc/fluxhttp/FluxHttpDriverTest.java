@@ -413,6 +413,26 @@ class FluxHttpDriverTest {
 	}
 
 	@Test
+	void compactingChangesNoValue() throws Exception {
+		load(false, "North", "Jan", 12, "South", "Feb", 5);
+		IDimension region = db.getDimensionByName("Region");
+		region.addAttributeValues(region.addAttribute("Manager", ElementType.ELEMENT_STRING), new IElement[] { e(region, "Total") }, new Object[] { "Boss" });
+		cube().compact();
+		region.compact();
+		try (java.net.http.HttpClient http = java.net.http.HttpClient.newHttpClient()) {
+			String stats = http.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:" + port + "/api/v1/stats")).build(),
+					java.net.http.HttpResponse.BodyHandlers.ofString()).body();
+			String own = stats.substring(stats.indexOf('"' + db.getName() + '"'));
+			assertTrue(own.contains("\"cold_cells\":2") && own.contains("\"cold_cells\":1"), own);
+			assertFalse(own.contains("\"hot_cells\":2") || own.contains("\"hot_cells\":1"), own);
+		}
+		assertEquals(12.0, cube().getCell(path("North", "Jan")).getValue());
+		assertEquals(22.0, cube().getCell(path("Total", "Q1")).getValue());
+		load(true, "North", "Jan", 1);
+		assertEquals(13.0, cube().getCell(path("North", "Jan")).getValue());
+	}
+
+	@Test
 	void savedWritesSurviveARestart() throws Exception {
 		load(false, "North", "Jan", 12);
 		String name = db.getName();

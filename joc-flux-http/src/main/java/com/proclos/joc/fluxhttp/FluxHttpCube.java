@@ -314,6 +314,18 @@ final class FluxHttpCube implements ICube {
 		}
 	}
 
+	/** {@code POST .../compact}. A server before that endpoint answers 404: it compacts by itself, only later. */
+	@Override
+	public void compact() {
+		try {
+			client().postOrProblem(path() + "/compact");
+		} catch (FluxHttpClient.Problem p) {
+			if (p.status() != 404) {
+				throw p.toOlapException();
+			}
+		}
+	}
+
 	@Override
 	public void clearCells(IElement[][] area) {
 		database.checkWritable();
