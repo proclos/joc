@@ -629,8 +629,9 @@ public class ElementTree {
 
 	private static void collectDescendants(TreeElement element, Set<TreeElement> result) {
 		for (TreeElement c : element.children) {
-			result.add(c);
-			collectDescendants(c, result);
+			if (result.add(c)) { // else its descendants are in it already
+				collectDescendants(c, result);
+			}
 		}
 	}
 
